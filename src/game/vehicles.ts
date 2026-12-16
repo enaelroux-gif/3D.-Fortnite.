@@ -83,6 +83,23 @@ interface VehicleAssetCache {
   spareWheelGeo: THREE.BufferGeometry;
   exhaustPipeGeo: THREE.BufferGeometry;
 
+  // Formula 1 shared geos
+  f1ChassisGeo: THREE.BufferGeometry;
+  f1FloorGeo: THREE.BufferGeometry;
+  f1SidepodGeo: THREE.BufferGeometry;
+  f1FrontWingGeo: THREE.BufferGeometry;
+  f1FrontEndplateGeo: THREE.BufferGeometry;
+  f1RearWingGeo: THREE.BufferGeometry;
+  f1RearEndplateGeo: THREE.BufferGeometry;
+  f1RearPylonGeo: THREE.BufferGeometry;
+  f1AirboxGeo: THREE.BufferGeometry;
+  f1HaloGeo: THREE.BufferGeometry;
+  f1HaloPillarGeo: THREE.BufferGeometry;
+  f1TireGeo: THREE.BufferGeometry;
+  f1RimGeo: THREE.BufferGeometry;
+  f1AxleGeo: THREE.BufferGeometry;
+  f1RainLightGeo: THREE.BufferGeometry;
+
   // Boat shared geos
   boatHullGeo: THREE.BufferGeometry;
   boatKeelGeo: THREE.BufferGeometry;
@@ -482,6 +499,53 @@ function getVehicleAssets(): VehicleAssetCache {
   const exhaustPipeGeo = trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 0.24, 8));
   exhaustPipeGeo.rotateX(Math.PI / 2);
 
+  // --- FORMULA 1 RACE CAR GEOMETRIES (+Z forward, grounded at y = 0) ---
+  const f1Shape = new THREE.Shape();
+  f1Shape.moveTo(-2.35, 0.22); // rear diffuser base
+  f1Shape.lineTo(1.75, 0.16); // flat carbon floor front
+  f1Shape.lineTo(2.75, 0.24); // low pointed nose tip
+  f1Shape.lineTo(2.65, 0.42); // upper nosecone slope
+  f1Shape.lineTo(1.15, 0.66); // front bulkhead
+  f1Shape.lineTo(0.45, 0.62); // open cockpit rim front
+  f1Shape.lineTo(0.2, 0.42); // cockpit cutout dip
+  f1Shape.lineTo(-0.35, 0.42); // cockpit seat
+  f1Shape.lineTo(-0.55, 0.88); // headrest / roll-hoop rise
+  f1Shape.lineTo(-1.45, 0.78); // engine cover taper
+  f1Shape.lineTo(-2.35, 0.46); // rear tail
+  f1Shape.closePath();
+  const f1ChassisGeo = trackGeo(
+    new THREE.ExtrudeGeometry(f1Shape, {
+      depth: 0.72,
+      bevelEnabled: true,
+      bevelThickness: 0.08,
+      bevelSize: 0.06,
+      bevelSegments: 2,
+    }),
+  );
+  f1ChassisGeo.translate(0, 0, -0.36);
+  f1ChassisGeo.rotateY(-Math.PI / 2);
+
+  const f1FloorGeo = trackGeo(new THREE.BoxGeometry(1.72, 0.07, 4.15));
+  const f1SidepodGeo = trackGeo(new THREE.BoxGeometry(0.48, 0.36, 1.92));
+  const f1FrontWingGeo = trackGeo(new THREE.BoxGeometry(2.22, 0.07, 0.56));
+  const f1FrontEndplateGeo = trackGeo(new THREE.BoxGeometry(0.06, 0.28, 0.62));
+  const f1RearWingGeo = trackGeo(new THREE.BoxGeometry(1.74, 0.08, 0.44));
+  const f1RearEndplateGeo = trackGeo(new THREE.BoxGeometry(0.06, 0.54, 0.54));
+  const f1RearPylonGeo = trackGeo(new THREE.BoxGeometry(0.07, 0.62, 0.28));
+  const f1AirboxGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.36, 1.15));
+
+  const f1HaloGeo = trackGeo(new THREE.TorusGeometry(0.36, 0.045, 8, 16, Math.PI));
+  f1HaloGeo.rotateX(Math.PI / 2);
+  const f1HaloPillarGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.038, 0.42, 8));
+  f1HaloPillarGeo.rotateX(-0.95);
+
+  const f1TireGeo = trackGeo(new THREE.CylinderGeometry(0.41, 0.41, 0.38, 18));
+  f1TireGeo.rotateZ(Math.PI / 2);
+  const f1RimGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.4, 12));
+  f1RimGeo.rotateZ(Math.PI / 2);
+  const f1AxleGeo = trackGeo(new THREE.BoxGeometry(0.56, 0.06, 0.14));
+  const f1RainLightGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.16, 0.08));
+
   // --- AIRCRAFT & HELICOPTER WEAPON PODS ---
   const gunPodBodyGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 1.45, 10));
   gunPodBodyGeo.rotateX(Math.PI / 2);
@@ -712,6 +776,21 @@ function getVehicleAssets(): VehicleAssetCache {
     bullBarGeo,
     spareWheelGeo,
     exhaustPipeGeo,
+    f1ChassisGeo,
+    f1FloorGeo,
+    f1SidepodGeo,
+    f1FrontWingGeo,
+    f1FrontEndplateGeo,
+    f1RearWingGeo,
+    f1RearEndplateGeo,
+    f1RearPylonGeo,
+    f1AirboxGeo,
+    f1HaloGeo,
+    f1HaloPillarGeo,
+    f1TireGeo,
+    f1RimGeo,
+    f1AxleGeo,
+    f1RainLightGeo,
     boatHullGeo,
     boatKeelGeo,
     boatDeckGeo,
@@ -995,6 +1074,159 @@ export function createCarEntity(
   const visualPivot = new THREE.Group();
   group.add(visualPivot);
 
+  if (variant === 'formula1') {
+    const f1BodyHex = uid % 2 === 0 ? 0xdc2626 : 0x0284c7;
+    const f1BodyMat = new THREE.MeshPhysicalMaterial({
+      map: assets.textures[1],
+      color: f1BodyHex,
+      roughness: 0.18,
+      metalness: 0.45,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+    });
+    const f1AccentMat = new THREE.MeshStandardMaterial({
+      color: uid % 2 === 0 ? 0xfbbf24 : 0xf8fafc,
+      roughness: 0.24,
+      metalness: 0.68,
+    });
+    perVehicleMaterials.push(f1BodyMat, f1AccentMat);
+
+    // 1. Low-slung monocoque chassis + carbon floor plank
+    const chassis = new THREE.Mesh(assets.f1ChassisGeo, f1BodyMat);
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    const floorPlank = new THREE.Mesh(assets.f1FloorGeo, assets.darkTrimMat);
+    floorPlank.position.set(0, 0.14, -0.2);
+    floorPlank.receiveShadow = true;
+    visualPivot.add(chassis, floorPlank);
+
+    // 2. Sculpted twin aerodynamic sidepods + accent intake trims
+    for (const sx of [-0.62, 0.62]) {
+      const sidepod = new THREE.Mesh(assets.f1SidepodGeo, f1BodyMat);
+      sidepod.position.set(sx, 0.38, -0.42);
+      sidepod.castShadow = true;
+      const intake = new THREE.Mesh(assets.f1RearPylonGeo, assets.darkTrimMat);
+      intake.scale.set(4.5, 0.48, 0.2);
+      intake.position.set(sx, 0.39, 0.56);
+      visualPivot.add(sidepod, intake);
+    }
+
+    // 3. Multi-element front wing + endplates
+    const frontWing = new THREE.Mesh(assets.f1FrontWingGeo, f1AccentMat);
+    frontWing.position.set(0, 0.19, 2.48);
+    frontWing.castShadow = true;
+    visualPivot.add(frontWing);
+    for (const sx of [-1.08, 1.08]) {
+      const ep = new THREE.Mesh(assets.f1FrontEndplateGeo, f1BodyMat);
+      ep.position.set(sx, 0.29, 2.46);
+      visualPivot.add(ep);
+    }
+
+    // 4. Overhead airbox + shark fin + titanium cockpit Halo + rain light
+    const airbox = new THREE.Mesh(assets.f1AirboxGeo, f1BodyMat);
+    airbox.position.set(0, 0.96, -0.82);
+    const halo = new THREE.Mesh(assets.f1HaloGeo, assets.chromeMat);
+    halo.position.set(0, 0.72, -0.18);
+    halo.rotation.z = Math.PI;
+    const haloPillar = new THREE.Mesh(assets.f1HaloPillarGeo, assets.chromeMat);
+    haloPillar.position.set(0, 0.63, 0.24);
+    const rainLight = new THREE.Mesh(assets.f1RainLightGeo, assets.taillightMat);
+    rainLight.position.set(0, 0.34, -2.38);
+    visualPivot.add(airbox, halo, haloPillar, rainLight);
+
+    // 5. High twin-pylon DRS rear wing + carbon endplates
+    const rearWingMain = new THREE.Mesh(assets.f1RearWingGeo, assets.darkTrimMat);
+    rearWingMain.position.set(0, 1.06, -2.14);
+    rearWingMain.rotation.x = 0.14;
+    rearWingMain.castShadow = true;
+    const rearWingFlap = new THREE.Mesh(assets.f1RearWingGeo, f1AccentMat);
+    rearWingFlap.scale.set(0.98, 0.7, 0.52);
+    rearWingFlap.position.set(0, 1.18, -2.28);
+    rearWingFlap.rotation.x = 0.28;
+    visualPivot.add(rearWingMain, rearWingFlap);
+    for (const sx of [-0.85, 0.85]) {
+      const rep = new THREE.Mesh(assets.f1RearEndplateGeo, f1BodyMat);
+      rep.position.set(sx, 0.94, -2.18);
+      visualPivot.add(rep);
+    }
+    for (const sx of [-0.26, 0.26]) {
+      const pylon = new THREE.Mesh(assets.f1RearPylonGeo, assets.darkTrimMat);
+      pylon.position.set(sx, 0.74, -2.06);
+      visualPivot.add(pylon);
+    }
+
+    // 6. 4 Wide Open-Wheel F1 Slick Tires + Gold/Silver Center-Lock Rims + Wishbones
+    const wheelMeshes: THREE.Object3D[] = [];
+    const frontWheelPivots: THREE.Object3D[] = [];
+    const f1WheelCoords: [number, number, boolean][] = [
+      [-1.06, 1.62, true],
+      [1.06, 1.62, true],
+      [-1.08, -1.56, false],
+      [1.08, -1.56, false],
+    ];
+    for (const [wx, wz, isFront] of f1WheelCoords) {
+      const wishbone = new THREE.Mesh(assets.f1AxleGeo, assets.darkTrimMat);
+      wishbone.position.set(wx * 0.62, 0.36, wz);
+      visualPivot.add(wishbone);
+
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(wx, 0.41, wz);
+
+      const spinMesh = new THREE.Group();
+      const tire = new THREE.Mesh(assets.f1TireGeo, assets.tireMat);
+      tire.castShadow = true;
+      const rim = new THREE.Mesh(assets.f1RimGeo, f1AccentMat);
+      spinMesh.add(tire, rim);
+      steerPivot.add(spinMesh);
+      visualPivot.add(steerPivot);
+
+      wheelMeshes.push(spinMesh);
+      if (isFront) frontWheelPivots.push(steerPivot);
+    }
+
+    return {
+      uid,
+      kind: 'car',
+      variant,
+      name: uid % 2 === 0 ? 'Formule 1 Rosso' : 'Formule 1 Azur',
+      x,
+      y,
+      z,
+      yaw,
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      strafeSpeed: 0,
+      verticalSpeed: 0,
+      steerAngle: 0,
+      airborne: false,
+      wheelSpin: 0,
+      propSpin: 0,
+      group,
+      visualPivot,
+      wheelMeshes,
+      frontWheelPivots,
+      spinParts: [],
+      rotorParts: [],
+      tailRotorParts: [],
+      radius: 1.75,
+      halfLength: 2.55,
+      height: 1.25,
+      hp: 420,
+      maxHp: 420,
+      fuel: 100,
+      maxFuel: 100,
+      hasWeapons: false,
+      hasRockets: false,
+      gunCooldown: 0,
+      rocketCooldown: 0,
+      muzzleAlternator: 0,
+      engineOff: false,
+      occupantBotId: null,
+      destroyed: false,
+    };
+  }
+
   const isSuv = variant === 'military' || variant === 'service';
   const bodyColor =
     variant === 'military'
@@ -1105,6 +1337,7 @@ export function createCarEntity(
     civil: 'Coupé Sport',
     military: '4x4 Tactique',
     service: 'SUV Aéroport',
+    formula1: 'Formule 1 Apex',
   };
 
   return {

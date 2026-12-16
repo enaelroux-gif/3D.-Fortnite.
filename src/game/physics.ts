@@ -12,8 +12,16 @@ export function getWalkableGroundY(
   for (let i = 0; i < floorSlabs.length; i++) {
     const s = floorSlabs[i];
     if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ) {
-      if (currentY >= s.topY - 0.9) {
-        if (s.topY > gY) gY = s.topY;
+      let slabY = s.topY;
+      if (s.slopeAxis === 'z' && s.topYStart !== undefined && s.topYEnd !== undefined) {
+        const t = (z - s.minZ) / (s.maxZ - s.minZ || 1);
+        slabY = s.topYStart + (s.topYEnd - s.topYStart) * t;
+      } else if (s.slopeAxis === 'x' && s.topYStart !== undefined && s.topYEnd !== undefined) {
+        const t = (x - s.minX) / (s.maxX - s.minX || 1);
+        slabY = s.topYStart + (s.topYEnd - s.topYStart) * t;
+      }
+      if (currentY >= slabY - 1.15) {
+        if (slabY > gY) gY = slabY;
       }
     }
   }

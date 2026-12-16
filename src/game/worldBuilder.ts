@@ -13,6 +13,7 @@ import {
   getInlandWaterInfo,
   getMilitaryPadFactor,
   getRoadFactor,
+  getSmallAirstripPadFactor,
   getTerrainHeight,
   getTerrainSlopeY,
   MILITARY_BOUNDS,
@@ -20,6 +21,7 @@ import {
   ROAD_POLYLINES,
   ROAD_SEGMENTS,
   ROUNDABOUTS,
+  SMALL_AIRSTRIPS,
   WATER_LEVEL,
 } from './terrain';
 import type {
@@ -606,6 +608,10 @@ export function buildWorld(seed: number): WorldData {
     { x: 348, z: 68, w: 17, d: 15, h: 6.4, rotSteps: 1, style: 'hangar' },
     { x: 344, z: 14, w: 22, d: 12, h: 5.4, rotSteps: 1, style: 'terminal' },
     { x: 346, z: -84, w: 13, d: 10, h: 5.0, rotSteps: 1, style: 'warehouse' },
+
+    // Petites Pistes (Hangar unique par piste)
+    { x: -214, z: -206, w: 15, d: 13, h: 6.0, rotSteps: 1, style: 'hangar' },
+    { x: 189, z: 460, w: 15, d: 13, h: 6.0, rotSteps: 3, style: 'hangar' },
 
     // Oasis du Désert (-350, 315)
     { x: -372, z: 294, w: 10.5, d: 8.5, h: 4.2, rotSteps: 0, style: 'desert_adobe' },
@@ -1539,6 +1545,154 @@ export function buildWorld(seed: number): WorldData {
     });
   }
 
+  // --- 2 SMALL SINGLE-RUNWAY AIRSTRIPS (HANGAR + TREMPLIN RAMP + PARKED AIRPLANE) ---
+  {
+    const saLightPos: { x: number; y: number; z: number; color: number }[] = [];
+    for (const sa of SMALL_AIRSTRIPS) {
+      const sy = sa.targetY;
+      const halfW = sa.runwayW * 0.5;
+      const halfL = sa.runwayL * 0.5;
+
+      // Edge runway lights
+      for (let dz = -halfL + 4; dz <= halfL - 4; dz += 16) {
+        saLightPos.push({ x: sa.cx - halfW - 0.5, y: sy + 0.14, z: sa.cz + dz, color: 0xfef3c7 });
+        saLightPos.push({ x: sa.cx + halfW + 0.5, y: sy + 0.14, z: sa.cz + dz, color: 0xfef3c7 });
+      }
+      // Windsock near runway midfield
+      const wsX = sa.cx - sa.hangarSide * (halfW + 3.2);
+      const wsZ = sa.cz + 16;
+      const wsPole = new THREE.CylinderGeometry(0.09, 0.13, 5.2, 8);
+      pushGeo(whiteMetalGeos, wsPole, wsX, sy + 2.6, wsZ);
+      wsPole.dispose();
+      const wsCone = new THREE.ConeGeometry(0.42, 1.8, 8);
+      pushGeo(accentRedGeos, wsCone, wsX + 0.9, sy + 4.9, wsZ, 0, 0, -Math.PI * 0.42);
+      wsCone.dispose();
+
+      // 3D Takeoff Ramp ("Tremplin") at runway end
+      const rampW = 14.0;
+      const rampLen = 18.0;
+      const rampHeight = 4.6;
+      const entryZ = sa.cz + sa.rampDir * (halfL - 6);
+      const lipZ = entryZ + sa.rampDir * rampLen;
+      const minRZ = Math.min(entryZ, lipZ);
+      const maxRZ = Math.max(entryZ, lipZ);
+
+      // Sloped walkable/drivable FloorSlab so planes, F1 cars & players roll up seamlessly
+      floorSlabs.push({
+        minX: sa.cx - rampW * 0.5,
+        maxX: sa.cx + rampW * 0.5,
+        minZ: minRZ,
+        maxZ: maxRZ,
+        topY: sy + rampHeight,
+        slopeAxis: 'z',
+        topYStart: sa.rampDir < 0 ? sy + rampHeight : sy,
+        topYEnd: sa.rampDir < 0 ? sy : sy + rampHeight,
+      });
+
+      // Extruded wedge mesh for the 3D tremplin deck
+      const wedgeShape = new THREE.Shape();
+      wedgeShape.moveTo(0, 0);
+      wedgeShape.lineTo(rampLen, 0);
+      wedgeShape.lineTo(rampLen, rampHeight);
+      wedgeShape.closePath();
+      const wedgeGeo = new THREE.ExtrudeGeometry(wedgeShape, {
+        depth: rampW,
+        bevelEnabled: false,
+      });
+      // Rotate Y by +PI/2 for rampDir=-1 (-Z lip) or -PI/2 for rampDir=+1 (+Z lip)
+      // Easier: build wedge in Z directly: translate(-rampLen/2) after rotateY
+      wedgeGeo.translate(0, 0, -rampW * 0.5);
+      if (sa.rampDir > 0) {
+        wedgeGeo.rotateY(-Math.PI / 2);
+        pushGeo(concreteGeos, wedgeGeo, sa.cx, sy, entryZ, 0, 0, 0, 0.35);
+      } else {
+        wedgeGeo.rotateY(Math.PI / 2);
+        pushGeo(concreteGeos, wedgeGeo, sa.cx, sy, entryZ, 0, 0, 0, 0.35);
+      }
+      wedgeGeo.dispose();
+
+      // Amber & red safety side beams + lip lights on the tremplin
+      const deckAngle = Math.atan2(rampHeight, rampLen);
+      const slopeLen = Math.hypot(rampLen, rampHeight);
+      const midRZ = (entryZ + lipZ) * 0.5;
+      for (const sx of [-rampW * 0.5 + 0.35, rampW * 0.5 - 0.35]) {
+        const stripe = new THREE.BoxGeometry(0.55, 0.22, slopeLen);
+        pushGeo(
+          trimGeos,
+          stripe,
+          sa.cx + sx,
+          sy + rampHeight * 0.5 + 0.08,
+          midRZ,
+          sa.rampDir > 0 ? -deckAngle : deckAngle,
+          0,
+          0,
+          0.4,
+        );
+        stripe.dispose();
+      }
+      const lipBar = new THREE.BoxGeometry(rampW, 0.28, 0.6);
+      pushGeo(accentRedGeos, lipBar, sa.cx, sy + rampHeight - 0.1, lipZ - sa.rampDir * 0.3, 0, 0, 0, 0.4);
+      lipBar.dispose();
+
+      // Tremplin lip amber guide beacons
+      for (let lx = -rampW * 0.42; lx <= rampW * 0.42; lx += 3.5) {
+        saLightPos.push({ x: sa.cx + lx, y: sy + rampHeight + 0.12, z: lipZ - sa.rampDir * 0.3, color: 0xfacc15 });
+      }
+
+      // Small Avgas refueling barrel / pump beside hangar
+      const pumpX = sa.cx + sa.hangarSide * 13.5;
+      const pumpZ = sa.cz - sa.rampDir * 18;
+      const pumpTank = new THREE.CylinderGeometry(0.65, 0.65, 2.2, 10);
+      pushGeo(accentRedGeos, pumpTank, pumpX, sy + 1.1, pumpZ, 0, 0, 0, 0.5);
+      pumpTank.dispose();
+
+      // Parked flyable airplane aligned straight toward the tremplin
+      const planeZ = sa.cz - sa.rampDir * 28;
+      const planeYaw = sa.rampDir < 0 ? Math.PI : 0;
+      const plane = createAirplaneEntity(
+        nextVehicleId++,
+        sa.cx,
+        sy,
+        planeZ,
+        planeYaw,
+        sa.planeVariant,
+        disposables.materials,
+      );
+      worldGroup.add(plane.group);
+      vehicles.push(plane);
+
+      // Loot chest inside / outside apron
+      chestCandidates.push({
+        x: sa.cx + sa.hangarSide * 11,
+        y: sy,
+        z: sa.cz + 6,
+        yaw: sa.hangarSide < 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
+      });
+    }
+
+    if (saLightPos.length > 0) {
+      const saBulbGeo = new THREE.SphereGeometry(0.22, 6, 5);
+      const saBulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const saInst = new THREE.InstancedMesh(saBulbGeo, saBulbMat, saLightPos.length);
+      const saDummy = new THREE.Object3D();
+      const saCol = new THREE.Color();
+      saLightPos.forEach((pt, idx) => {
+        saDummy.position.set(pt.x, pt.y, pt.z);
+        saDummy.scale.setScalar(1);
+        saDummy.updateMatrix();
+        saInst.setMatrixAt(idx, saDummy.matrix);
+        saCol.setHex(pt.color);
+        saInst.setColorAt(idx, saCol);
+      });
+      saInst.instanceMatrix.needsUpdate = true;
+      if (saInst.instanceColor) saInst.instanceColor.needsUpdate = true;
+      saInst.computeBoundingSphere();
+      worldGroup.add(saInst);
+      disposables.geometries.push(saBulbGeo);
+      disposables.materials.push(saBulbMat);
+    }
+  }
+
   // --- 6 COMPOSITE 3D STATIONS-SERVICE (GAS STATIONS) ---
   {
     GAS_STATIONS_CONFIG.forEach((gs, idx) => {
@@ -1931,6 +2085,12 @@ export function buildWorld(seed: number): WorldData {
       { x: 230, z: 298, yaw: -0.6, variant: 'civil' },
       { x: -24, z: 136, yaw: 0.3, variant: 'civil' },
       { x: -18, z: 452, yaw: 1.2, variant: 'service' },
+      // Formule 1 (Grand Prix cars across central roads, airport & small airstrips)
+      { x: 10, z: -12, yaw: 0.42, variant: 'formula1' },
+      { x: 96, z: -64, yaw: -1.1, variant: 'formula1' },
+      { x: 338, z: 16, yaw: 0.25, variant: 'formula1' },
+      { x: -196, z: -172, yaw: Math.PI, variant: 'formula1' },
+      { x: 171, z: 424, yaw: 0, variant: 'formula1' },
     ];
     let nextCarId = 100;
     for (const cs of carSpawns) {
@@ -2218,6 +2378,7 @@ export function buildWorld(seed: number): WorldData {
   const isClearForProp = (x: number, z: number, minHouseDist = 3.0): boolean => {
     if (getRoadFactor(x, z) > 0.14) return false;
     if (getAirportPadFactor(x, z) > 0.14) return false;
+    if (getSmallAirstripPadFactor(x, z) > 0.14) return false;
     if (getMilitaryPadFactor(x, z) > 0.14) return false;
     if (getGasStationPadFactor(x, z) > 0.14) return false;
     if (getInlandWaterInfo(x, z).waterDepthFactor > 0.08) return false;
@@ -2790,7 +2951,12 @@ export function buildWorld(seed: number): WorldData {
       const mx = (seg.ax + seg.bx) * 0.5;
       const mz = (seg.az + seg.bz) * 0.5;
       if (getInlandWaterInfo(mx, mz).waterDepthFactor > 0.08) continue;
-      if (getAirportPadFactor(mx, mz) > 0.15 || getMilitaryPadFactor(mx, mz) > 0.15) continue;
+      if (
+        getAirportPadFactor(mx, mz) > 0.15 ||
+        getSmallAirstripPadFactor(mx, mz) > 0.15 ||
+        getMilitaryPadFactor(mx, mz) > 0.15
+      )
+        continue;
       const dx = seg.bx - seg.ax;
       const dz = seg.bz - seg.az;
       const len = Math.hypot(dx, dz) || 1;
@@ -3297,6 +3463,7 @@ export function buildWorld(seed: number): WorldData {
       if (
         getRoadFactor(x, z) > 0.16 ||
         getAirportPadFactor(x, z) > 0.1 ||
+        getSmallAirstripPadFactor(x, z) > 0.1 ||
         getMilitaryPadFactor(x, z) > 0.1 ||
         getGasStationPadFactor(x, z) > 0.1 ||
         getInlandWaterInfo(x, z).waterDepthFactor > 0.05

@@ -4,9 +4,9 @@ export type GamePhase = 'menu' | 'playing' | 'paused' | 'victory' | 'defeat';
 
 export type GraphicsQuality = 'imac_optimized' | 'high';
 
-export type BotCountOption = 0 | 25 | 50 | 75;
+export type BotCountOption = 0 | 25 | 50 | 75 | 100 | 200;
 
-export type CharacterSkinId = 'horizon_scout' | 'apex_phantom';
+export type CharacterSkinId = 'horizon_scout' | 'apex_phantom' | 'f1_racer' | 'valkyrie_prime';
 
 export interface CharacterSkinMeta {
   id: CharacterSkinId;
@@ -32,10 +32,28 @@ export const CHARACTER_SKINS: CharacterSkinMeta[] = [
     id: 'apex_phantom',
     name: 'Kuro',
     role: 'Phantom Apex',
-    description: 'Armure carbone & or, casque cyber à visière néon, demi-cape et réacteur dorsal.',
-    badge: 'Nouveau ★',
+    description: 'Armure carbone & or sculptée, cornes cyber, visière V néon, grèves et cape tactique.',
+    badge: 'Cyber',
     primaryHex: '#0f172a',
     accentHex: '#22d3ee',
+  },
+  {
+    id: 'f1_racer',
+    name: 'Enzo',
+    role: 'Pilote Formule 1',
+    description: 'Combinaison Grand Prix rouge & carbone, harnais 6 points, collier HANS et casque iridium.',
+    badge: 'Grand Prix',
+    primaryHex: '#dc2626',
+    accentHex: '#fbbf24',
+  },
+  {
+    id: 'valkyrie_prime',
+    name: 'Aria',
+    role: 'Valkyrie Solaire',
+    description: 'Armure blanc perle & or impérial, casque ailé à visière plasma violette et réacteur ailé.',
+    badge: 'Nouveau ★',
+    primaryHex: '#f8fafc',
+    accentHex: '#a855f7',
   },
 ];
 
@@ -139,6 +157,9 @@ export interface FloorSlab {
   minZ: number;
   maxZ: number;
   topY: number;
+  slopeAxis?: 'x' | 'z';
+  topYStart?: number;
+  topYEnd?: number;
 }
 
 export interface POILocation {
@@ -189,7 +210,7 @@ export interface InteractionPrompt {
 }
 
 export type VehicleKind = 'airplane' | 'car' | 'helicopter' | 'boat';
-export type CarVariant = 'civil' | 'military' | 'service';
+export type CarVariant = 'civil' | 'military' | 'service' | 'formula1';
 export type AirplaneVariant = 'jet_blue' | 'jet_red' | 'bush_gold';
 export type HelicopterVariant = 'tactical_green' | 'rescue_red' | 'stealth_black';
 export type BoatVariant = 'patrol_navy' | 'coastguard_red' | 'stealth_teal';

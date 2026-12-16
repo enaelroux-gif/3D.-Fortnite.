@@ -31,6 +31,43 @@ export const AIRPORT_BOUNDS = {
   helipadZ: 124,
 };
 
+export interface SmallAirstripConfig {
+  name: string;
+  cx: number;
+  cz: number;
+  runwayW: number;
+  runwayL: number;
+  targetY: number;
+  hangarSide: -1 | 1;
+  rampDir: -1 | 1;
+  planeVariant: 'bush_gold' | 'jet_blue';
+}
+
+export const SMALL_AIRSTRIPS: SmallAirstripConfig[] = [
+  {
+    name: 'Piste Nord-Ouest',
+    cx: -190,
+    cz: -215,
+    runwayW: 18,
+    runwayL: 112,
+    targetY: 5.2,
+    hangarSide: -1,
+    rampDir: -1,
+    planeVariant: 'bush_gold',
+  },
+  {
+    name: 'Piste Sud-Est',
+    cx: 165,
+    cz: 470,
+    runwayW: 18,
+    runwayL: 112,
+    targetY: 3.8,
+    hangarSide: 1,
+    rampDir: 1,
+    planeVariant: 'jet_blue',
+  },
+];
+
 export interface LakeConfig {
   name: string;
   cx: number;
@@ -210,6 +247,8 @@ export const POIS: POILocation[] = [
   { name: "Rives d'Émeraude", x: -30, z: 132, radius: 42 },
   { name: 'Refuge du Lac Boréal', x: 92, z: -330, radius: 42 },
   { name: 'Ferme du Val', x: 230, z: 295, radius: 68 },
+  { name: 'Piste Nord-Ouest', x: -190, z: -215, radius: 74 },
+  { name: 'Piste Sud-Est', x: 165, z: 470, radius: 74 },
 ];
 
 export interface RoadSegment {
@@ -760,6 +799,23 @@ export function getAirportPadFactor(x: number, z: number): number {
   return Math.min(bx, bz);
 }
 
+// Small single-runway airstrip flat pads (0..1)
+export function getSmallAirstripPadFactor(x: number, z: number): number {
+  let best = 0;
+  for (let i = 0; i < SMALL_AIRSTRIPS.length; i++) {
+    const a = SMALL_AIRSTRIPS[i];
+    const dx = Math.abs(x - a.cx);
+    const dz = Math.abs(z - a.cz);
+    if (dx < 52 && dz < 96) {
+      const bx = 1 - smoothstep(34, 52, dx);
+      const bz = 1 - smoothstep(74, 96, dz);
+      const f = Math.min(bx, bz);
+      if (f > best) best = f;
+    }
+  }
+  return best;
+}
+
 // Military Base flat compound (0..1)
 export function getMilitaryPadFactor(x: number, z: number): number {
   const dx = Math.abs(x - MILITARY_BOUNDS.cx);
@@ -846,7 +902,7 @@ export function getTerrainHeight(x: number, z: number): number {
   }
 
   // Flatten POI pads cleanly
-  const poiTargetHeights = [4.4, 4.6, 4.6, 8.2, 3.6, 5.2, 2.8, 6.0, 11.8, 3.6, 5.2, 4.4];
+  const poiTargetHeights = [4.4, 4.6, 4.6, 8.2, 3.6, 5.2, 2.8, 6.0, 11.8, 3.6, 5.2, 4.4, 5.2, 3.8];
   for (let i = 0; i < POIS.length; i++) {
     const poi = POIS[i];
     const dp = Math.hypot(x - poi.x, z - poi.z);
@@ -856,10 +912,21 @@ export function getTerrainHeight(x: number, z: number): number {
     }
   }
 
-  // Enforce flat tarmac pads for Airport, Military Base & Gas Stations
+  // Enforce flat tarmac pads for Airport, Small Airstrips, Military Base & Gas Stations
   const airportPad = getAirportPadFactor(x, z);
   if (airportPad > 0.01) {
     h = h * (1 - airportPad) + 3.6 * airportPad;
+  }
+  for (let i = 0; i < SMALL_AIRSTRIPS.length; i++) {
+    const a = SMALL_AIRSTRIPS[i];
+    const dx = Math.abs(x - a.cx);
+    const dz = Math.abs(z - a.cz);
+    if (dx < 52 && dz < 96) {
+      const f = Math.min(1 - smoothstep(34, 52, dx), 1 - smoothstep(74, 96, dz));
+      if (f > 0.01) {
+        h = h * (1 - f) + a.targetY * f;
+      }
+    }
   }
   const milPad = getMilitaryPadFactor(x, z);
   if (milPad > 0.01) {
@@ -1415,6 +1482,51 @@ export function createTerrainTexture(maxAnisotropy: number): THREE.CanvasTexture
   ctx.fillText('18', rwX + rwW * 0.5, rwZ + 20 * scalePx);
   ctx.fillText('36', rwX + rwW * 0.5, rwZ + rwL - 20 * scalePx);
   ctx.restore();
+
+  // Small single-runway airstrips with hangar apron & ramp markings
+  for (const sa of SMALL_AIRSTRIPS) {
+    ctx.save();
+    const minX = sa.cx - sa.runwayW * 0.5;
+    const minZ = sa.cz - sa.runwayL * 0.5;
+    const wPx = sa.runwayW * scalePx;
+    const lPx = sa.runwayL * scalePx;
+    // Compact apron pad extending to the hangar
+    const apronX = sa.hangarSide < 0 ? sa.cx - 32 : sa.cx - sa.runwayW * 0.5 - 3;
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(toPx(apronX), toPx(sa.cz - 24), 35 * scalePx, 48 * scalePx);
+    // Single asphalt runway
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(toPx(minX), toPx(minZ), wPx, lPx);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 0.55 * scalePx;
+    ctx.strokeRect(toPx(minX) + 1.0 * scalePx, toPx(minZ) + 1.0 * scalePx, wPx - 2.0 * scalePx, lPx - 2.0 * scalePx);
+    // Dashed centerline
+    ctx.save();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 0.75 * scalePx;
+    ctx.setLineDash([5.5 * scalePx, 5 * scalePx]);
+    ctx.beginPath();
+    ctx.moveTo(toPx(sa.cx), toPx(minZ + 12));
+    ctx.lineTo(toPx(sa.cx), toPx(minZ + sa.runwayL - 12));
+    ctx.stroke();
+    ctx.restore();
+    // Threshold zebra bars & yellow tremplin lead-in chevron
+    ctx.fillStyle = '#f8fafc';
+    for (let s = 0; s < 3; s++) {
+      const bx = minX + 3.4 + s * 4.4;
+      ctx.fillRect(toPx(bx), toPx(minZ + 2.5), 2.2 * scalePx, 7 * scalePx);
+      ctx.fillRect(toPx(bx), toPx(minZ + sa.runwayL - 9.5), 2.2 * scalePx, 7 * scalePx);
+    }
+    const rampZ = sa.rampDir < 0 ? minZ + 14 : minZ + sa.runwayL - 14;
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 0.9 * scalePx;
+    ctx.beginPath();
+    ctx.moveTo(toPx(sa.cx - 4), toPx(rampZ - sa.rampDir * 4));
+    ctx.lineTo(toPx(sa.cx), toPx(rampZ + sa.rampDir * 3));
+    ctx.lineTo(toPx(sa.cx + 4), toPx(rampZ - sa.rampDir * 4));
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Gas station paved concrete forecourts
   for (const gs of GAS_STATIONS_CONFIG) {

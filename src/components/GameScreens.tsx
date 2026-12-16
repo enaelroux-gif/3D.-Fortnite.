@@ -12,6 +12,8 @@ const BOT_COUNT_OPTIONS: { value: BotCountOption; label: string }[] = [
   { value: 25, label: '25 bots' },
   { value: 50, label: '50 bots' },
   { value: 75, label: '75 bots' },
+  { value: 100, label: '100 bots' },
+  { value: 200, label: '200 bots' },
 ];
 
 function formatDuration(sec: number): string {
@@ -21,11 +23,91 @@ function formatDuration(sec: number): string {
 }
 
 function CharacterEmblem({ skinId }: { skinId: CharacterSkinId }) {
+  if (skinId === 'valkyrie_prime') {
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="h-12 w-12 shrink-0 rounded-xl border border-purple-400/50 bg-slate-950 p-1"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="valkPearl" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="100%" stopColor="#cbd5e1" />
+          </linearGradient>
+          <linearGradient id="valkPlasma" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#9333ea" />
+            <stop offset="50%" stopColor="#e879f9" />
+            <stop offset="100%" stopColor="#9333ea" />
+          </linearGradient>
+        </defs>
+        {/* Golden swept Valkyrie wings */}
+        <path d="M18 22 L4 8 L10 26 L18 28 Z" fill="#fbbf24" />
+        <path d="M46 22 L60 8 L54 26 L46 28 Z" fill="#fbbf24" />
+        {/* Pearl aero helmet */}
+        <path
+          d="M20 17 C20 9, 44 9, 44 17 L45 29 C45 34, 39 36, 32 36 C25 36, 19 34, 19 29 Z"
+          fill="url(#valkPearl)"
+          stroke="#fbbf24"
+          strokeWidth="1.2"
+        />
+        {/* Crown gem & plasma violet visor */}
+        <polygon points="32,11 35,16 32,20 29,16" fill="#c084fc" />
+        <path d="M21 21 L32 25 L43 21 L42 27 L32 29.5 L22 27 Z" fill="url(#valkPlasma)" />
+        {/* Pearl & gold cuirass */}
+        <path d="M12 41 L21 36 L43 36 L52 41 L47 59 L17 59 Z" fill="url(#valkPearl)" />
+        <path d="M21 37 L32 45 L43 37" fill="none" stroke="#fbbf24" strokeWidth="2.4" strokeLinecap="round" />
+        <polygon points="32,44 36,49 32,54 28,49" fill="#c084fc" />
+      </svg>
+    );
+  }
+
+  if (skinId === 'f1_racer') {
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="h-12 w-12 shrink-0 rounded-xl border border-rose-500/45 bg-slate-950 p-1"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="f1Helmet" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ef4444" />
+            <stop offset="100%" stopColor="#991b1b" />
+          </linearGradient>
+          <linearGradient id="f1Visor" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#f59e0b" />
+            <stop offset="50%" stopColor="#fde047" />
+            <stop offset="100%" stopColor="#ea580c" />
+          </linearGradient>
+        </defs>
+        {/* HANS carbon collar */}
+        <path d="M15 39 C15 32, 49 32, 49 39 L45 46 L19 46 Z" fill="#18181b" stroke="#52525b" strokeWidth="1.1" />
+        {/* Aero F1 helmet + white stripe */}
+        <path
+          d="M20 18 C20 9, 44 9, 44 18 L45 29 C45 34, 39 36, 32 36 C25 36, 19 34, 19 29 Z"
+          fill="url(#f1Helmet)"
+          stroke="#ffffff"
+          strokeWidth="1.2"
+        />
+        <path d="M29.5 11 L34.5 11 L33.5 19 L30.5 19 Z" fill="#f8fafc" />
+        {/* Carbon Zylon brow + gold iridium visor */}
+        <path d="M21 19.5 L43 19.5 L42.5 22 L21.5 22 Z" fill="#111827" />
+        <path d="M21.5 22 L42.5 22 L41.5 28 L32 29.5 L22.5 28 Z" fill="url(#f1Visor)" />
+        {/* Red & white GP suit + 6-point harness + silver cam-lock */}
+        <path d="M13 41 L21 37 L43 37 L51 41 L47 59 L17 59 Z" fill="#dc2626" />
+        <path d="M22 38 L25 59 L28 59 L25 38 Z" fill="#f8fafc" />
+        <path d="M42 38 L39 59 L36 59 L39 38 Z" fill="#f8fafc" />
+        <path d="M25 37 L29 58 M39 37 L35 58" stroke="#18181b" strokeWidth="2.6" />
+        <circle cx="32" cy="49" r="3.2" fill="#e2e8f0" stroke="#18181b" strokeWidth="1" />
+      </svg>
+    );
+  }
+
   if (skinId === 'apex_phantom') {
     return (
       <svg
         viewBox="0 0 64 64"
-        className="h-14 w-14 shrink-0 rounded-xl border border-cyan-400/35 bg-slate-950 p-1"
+        className="h-12 w-12 shrink-0 rounded-xl border border-cyan-400/35 bg-slate-950 p-1"
         aria-hidden="true"
       >
         <defs>
@@ -39,24 +121,24 @@ function CharacterEmblem({ skinId }: { skinId: CharacterSkinId }) {
             <stop offset="100%" stopColor="#06b6d4" />
           </linearGradient>
         </defs>
-        {/* Crimson half-cape */}
-        <path d="M12 36 L6 60 L28 58 L28 38 Z" fill="#b91c1c" />
-        {/* Aero fins */}
-        <path d="M22 14 L18 5 L25 11 Z" fill="#fbbf24" />
-        <path d="M42 14 L46 5 L39 11 Z" fill="#fbbf24" />
-        {/* Sculpted helmet */}
+        {/* Crimson tactical cloak */}
+        <path d="M12 36 L5 60 L28 58 L28 38 Z" fill="#be123c" />
+        {/* Swept cyber-katana horn blades */}
+        <path d="M23 15 L14 4 L27 12 Z" fill="#fbbf24" />
+        <path d="M41 15 L50 4 L37 12 Z" fill="#fbbf24" />
+        {/* Sculpted samurai-cyber helmet */}
         <path
           d="M21 16 C21 9, 43 9, 43 16 L45 28 C45 33, 39 36, 32 36 C25 36, 19 33, 19 28 Z"
           fill="url(#phantomArmor)"
           stroke="#fbbf24"
-          strokeWidth="1.4"
+          strokeWidth="1.3"
         />
-        {/* Glowing neon cyan visor */}
-        <path d="M22 21 L32 23.5 L42 21 L41 26 L32 28 L23 26 Z" fill="url(#phantomVisor)" />
+        {/* Sharp dual-slant cyber V-visor */}
+        <path d="M22 20 L32 24.5 L42 20 L41 24.5 L32 28.5 L23 24.5 Z" fill="url(#phantomVisor)" />
         {/* Armored chest & pauldrons */}
         <path d="M12 41 L20 35 L44 35 L52 41 L47 59 L17 59 Z" fill="url(#phantomArmor)" stroke="#334155" strokeWidth="1.2" />
-        <path d="M12 40 L21 35 L23 41 L14 44 Z" fill="#fbbf24" opacity="0.85" />
-        <path d="M52 40 L43 35 L41 41 L50 44 Z" fill="#fbbf24" opacity="0.85" />
+        <path d="M12 40 L21 35 L23 41 L14 44 Z" fill="#fbbf24" opacity="0.9" />
+        <path d="M52 40 L43 35 L41 41 L50 44 Z" fill="#fbbf24" opacity="0.9" />
         {/* Sternum arc core */}
         <polygon points="32,41 37,46 32,51 27,46" fill="#22d3ee" />
       </svg>
@@ -219,34 +301,44 @@ export function MainMenu({
                 Cliquez pour changer l’aperçu 3D
               </span>
             </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {CHARACTER_SKINS.map((skin) => {
                 const selected = characterSkin === skin.id;
                 const isPhantom = skin.id === 'apex_phantom';
+                const isF1 = skin.id === 'f1_racer';
+                const isValkyrie = skin.id === 'valkyrie_prime';
                 return (
                   <button
                     key={skin.id}
                     type="button"
                     onClick={() => onCharacterSkinChange(skin.id)}
-                    className={`flex items-start gap-3 rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                    className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
                       selected
-                        ? isPhantom
-                          ? 'border-cyan-400 bg-cyan-950/45 ring-1 ring-cyan-400/70'
-                          : 'border-sky-400 bg-sky-950/45 ring-1 ring-sky-400/70'
+                        ? isValkyrie
+                          ? 'border-purple-400 bg-purple-950/45 ring-1 ring-purple-400/75'
+                          : isF1
+                            ? 'border-rose-400 bg-rose-950/45 ring-1 ring-rose-400/75'
+                            : isPhantom
+                              ? 'border-cyan-400 bg-cyan-950/45 ring-1 ring-cyan-400/70'
+                              : 'border-sky-400 bg-sky-950/45 ring-1 ring-sky-400/70'
                         : 'border-white/10 bg-slate-950/75 hover:border-white/25 hover:bg-slate-900/90'
                     }`}
                   >
                     <CharacterEmblem skinId={skin.id} />
-                    <div className="flex min-w-0 flex-1 flex-col gap-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-base font-bold text-white leading-none">
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-display text-base font-bold text-white leading-none truncate">
                           {skin.name}
                         </span>
                         <span
-                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                            isPhantom
-                              ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/40'
-                              : 'bg-slate-800 text-slate-300 border border-white/10'
+                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                            isValkyrie
+                              ? 'bg-purple-500/25 text-purple-200 border border-purple-400/50'
+                              : isF1
+                                ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                                : isPhantom
+                                  ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/40'
+                                  : 'bg-slate-800 text-slate-300 border border-white/10'
                           }`}
                         >
                           {selected && <Check className="h-2.5 w-2.5" />}
@@ -254,8 +346,14 @@ export function MainMenu({
                         </span>
                       </div>
                       <span
-                        className={`text-[11px] font-semibold ${
-                          isPhantom ? 'text-amber-300' : 'text-sky-300'
+                        className={`text-[11px] font-semibold truncate ${
+                          isValkyrie
+                            ? 'text-purple-300'
+                            : isF1
+                              ? 'text-rose-300'
+                              : isPhantom
+                                ? 'text-amber-300'
+                                : 'text-sky-300'
                         }`}
                       >
                         {skin.role}
@@ -277,13 +375,13 @@ export function MainMenu({
                 <Users className="h-3.5 w-3.5 text-sky-400" />
                 Nombre de bots
               </span>
-              <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-950 p-1">
+              <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-slate-950 p-1">
                 {BOT_COUNT_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
                     onClick={() => onBotCountChange(opt.value)}
-                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       botCount === opt.value
                         ? 'bg-sky-500 text-slate-950 font-semibold'
                         : 'text-slate-300 hover:text-white'
@@ -489,21 +587,25 @@ export function PauseModal({
             <span className="text-xs font-medium text-slate-200">
               Personnage (prochaine partie)
             </span>
-            <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-950 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1">
               {CHARACTER_SKINS.map((skin) => (
                 <button
                   key={skin.id}
                   type="button"
                   onClick={() => onCharacterSkinChange(skin.id)}
-                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     characterSkin === skin.id
-                      ? skin.id === 'apex_phantom'
-                        ? 'bg-cyan-400 text-slate-950 font-semibold'
-                        : 'bg-sky-500 text-slate-950 font-semibold'
+                      ? skin.id === 'valkyrie_prime'
+                        ? 'bg-purple-500 text-white font-semibold'
+                        : skin.id === 'f1_racer'
+                          ? 'bg-rose-500 text-white font-semibold'
+                          : skin.id === 'apex_phantom'
+                            ? 'bg-cyan-400 text-slate-950 font-semibold'
+                            : 'bg-sky-500 text-slate-950 font-semibold'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {skin.name} · {skin.role.split(' ')[0]}
+                  {skin.name} · {skin.id === 'f1_racer' ? 'F1' : skin.id === 'valkyrie_prime' ? 'Valkyrie' : skin.role.split(' ')[0]}
                 </button>
               ))}
             </div>
@@ -513,7 +615,7 @@ export function PauseModal({
             <span className="text-xs font-medium text-slate-200">
               Nombre de bots (prochaine partie)
             </span>
-            <div className="grid grid-cols-4 gap-1 rounded-lg bg-slate-950 p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-950 p-1">
               {BOT_COUNT_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
@@ -525,7 +627,7 @@ export function PauseModal({
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {opt.value === 0 ? '0 bot' : `${opt.value}`}
+                  {opt.value === 0 ? '0 bot' : `${opt.value} bots`}
                 </button>
               ))}
             </div>

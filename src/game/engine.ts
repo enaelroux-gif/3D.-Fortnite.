@@ -3606,19 +3606,21 @@ export class BattleRoyaleEngine {
     const hasFuel = v.fuel > 0;
 
     if (v.kind === 'car') {
+      const isF1 = v.variant === 'formula1';
       const handbrake = this.keyCodesDown.has('Space');
-      const maxFwd = boost ? 35 : 26;
-      const maxRev = -11;
+      const maxFwd = isF1 ? (boost ? 44 : 34) : boost ? 35 : 26;
+      const maxRev = isF1 ? -14 : -11;
 
       if (handbrake) {
-        const brakeDecel = 34 * dt;
+        const brakeDecel = (isF1 ? 42 : 34) * dt;
         if (Math.abs(v.speed) <= brakeDecel) v.speed = 0;
         else v.speed -= Math.sign(v.speed) * brakeDecel;
       } else if (throttle > 0 && hasFuel) {
-        v.speed = Math.min(maxFwd, v.speed + (boost ? 28 : 20) * dt);
+        const accelRate = isF1 ? (boost ? 36 : 27) : boost ? 28 : 20;
+        v.speed = Math.min(maxFwd, v.speed + accelRate * dt);
         v.fuel = Math.max(0, v.fuel - (boost ? 2.45 : 1.15) * dt);
       } else if (throttle < 0 && hasFuel) {
-        v.speed = Math.max(maxRev, v.speed - 24 * dt);
+        v.speed = Math.max(maxRev, v.speed - (isF1 ? 30 : 24) * dt);
         v.fuel = Math.max(0, v.fuel - 0.9 * dt);
       } else {
         const drag = (hasFuel ? 10 : 12.5) * dt;
@@ -3628,7 +3630,7 @@ export class BattleRoyaleEngine {
 
       const speedFactor = Math.min(1, Math.abs(v.speed) / 5.5);
       const steerDir = v.speed >= -0.2 ? 1 : -1;
-      const yawDelta = steerInput * steerDir * 2.15 * speedFactor * dt;
+      const yawDelta = steerInput * steerDir * (isF1 ? 2.58 : 2.15) * speedFactor * dt;
       v.yaw += yawDelta;
 
       if (Math.abs(yawDelta) > 0.0001) {
@@ -3695,19 +3697,38 @@ export class BattleRoyaleEngine {
       v.x = _vehPosTmp.x;
       v.z = _vehPosTmp.z;
 
-      const groundY = getWalkableGroundY(v.x, v.z, v.y + 0.45, this.world.floorSlabs);
+      const groundY = getWalkableGroundY(v.x, v.z, v.y + 0.55, this.world.floorSlabs);
       const safeGroundY = Math.max(0.45, groundY);
-      v.y = THREE.MathUtils.damp(v.y, safeGroundY, 14, dt);
 
-      // Terrain & bridge slope pitch & roll suspension
+      if (!v.airborne && v.y > safeGroundY + 0.5 && Math.abs(v.speed) > 12) {
+        v.airborne = true;
+        v.verticalSpeed = Math.max(4.5, Math.abs(v.speed) * 0.34);
+      }
+
+      if (v.airborne) {
+        v.verticalSpeed -= 20 * dt;
+        v.y += v.verticalSpeed * dt;
+        if (v.y <= safeGroundY) {
+          v.y = safeGroundY;
+          v.verticalSpeed = 0;
+          v.airborne = false;
+        }
+      } else {
+        v.y = THREE.MathUtils.damp(v.y, safeGroundY, 16, dt);
+        v.verticalSpeed = 0;
+      }
+
+      // Terrain, bridge & tremplin slope pitch & roll suspension
       const probeMaxY = v.y + 1.4;
       const hFront = getWalkableGroundY(v.x + sinY * 1.5, v.z + cosY * 1.5, probeMaxY, this.world.floorSlabs);
       const hBack = getWalkableGroundY(v.x - sinY * 1.5, v.z - cosY * 1.5, probeMaxY, this.world.floorSlabs);
       const hLeft = getWalkableGroundY(v.x + cosY * 0.95, v.z - sinY * 0.95, probeMaxY, this.world.floorSlabs);
       const hRight = getWalkableGroundY(v.x - cosY * 0.95, v.z + sinY * 0.95, probeMaxY, this.world.floorSlabs);
-      const targetPitch = THREE.MathUtils.clamp(Math.atan2(hFront - hBack, 3.0), -0.35, 0.35);
+      const targetPitch = v.airborne
+        ? THREE.MathUtils.clamp(Math.atan2(v.verticalSpeed, Math.max(10, Math.abs(v.speed))), -0.45, 0.45)
+        : THREE.MathUtils.clamp(Math.atan2(hFront - hBack, 3.0), -0.42, 0.42);
       const targetRoll = THREE.MathUtils.clamp(
-        Math.atan2(hLeft - hRight, 1.9) - steerInput * speedFactor * 0.06,
+        Math.atan2(hLeft - hRight, 1.9) - steerInput * speedFactor * (isF1 ? 0.04 : 0.06),
         -0.3,
         0.3,
       );
@@ -3715,7 +3736,7 @@ export class BattleRoyaleEngine {
       v.pitch = THREE.MathUtils.damp(v.pitch, targetPitch, 10, dt);
       v.roll = THREE.MathUtils.damp(v.roll, targetRoll, 10, dt);
       v.steerAngle = THREE.MathUtils.damp(v.steerAngle, steerInput * 0.42, 12, dt);
-      v.wheelSpin += (v.speed / 0.43) * dt;
+      v.wheelSpin += (v.speed / (isF1 ? 0.36 : 0.43)) * dt;
 
       // Ramming bots at speed deals impact damage to bot and minor bumper wear
       if (Math.abs(v.speed) > 9.5) {
@@ -4091,8 +4112,20 @@ export class BattleRoyaleEngine {
         v.x = _vehPosTmp.x;
         v.z = _vehPosTmp.z;
         const gY = Math.max(0.8, getWalkableGroundY(v.x, v.z, v.y + 0.5, this.world.floorSlabs));
-        v.y = THREE.MathUtils.damp(v.y, gY, 12, dt);
-        v.pitch = THREE.MathUtils.damp(v.pitch, 0, 10, dt);
+        if (v.y > gY + 0.65 && v.speed > 12 && engineRunning) {
+          // Launching off an airstrip tremplin ramp straight into flight
+          v.airborne = true;
+          v.pitch = Math.max(v.pitch, 0.25);
+          v.y += 0.3;
+        } else {
+          const sinP = Math.sin(v.yaw);
+          const cosP = Math.cos(v.yaw);
+          const pFront = getWalkableGroundY(v.x + sinP * 2.2, v.z + cosP * 2.2, v.y + 1.4, this.world.floorSlabs);
+          const pBack = getWalkableGroundY(v.x - sinP * 2.2, v.z - cosP * 2.2, v.y + 1.4, this.world.floorSlabs);
+          const rampPitch = THREE.MathUtils.clamp(Math.atan2(pFront - pBack, 4.4), -0.25, 0.38);
+          v.y = THREE.MathUtils.damp(v.y, gY, 12, dt);
+          v.pitch = THREE.MathUtils.damp(v.pitch, rampPitch, 10, dt);
+        }
         v.roll = THREE.MathUtils.damp(v.roll, -steerInput * 0.06, 8, dt);
         v.wheelSpin += (v.speed / 0.32) * dt;
       }

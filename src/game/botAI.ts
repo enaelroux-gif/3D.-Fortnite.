@@ -209,7 +209,7 @@ export function spawnBots(
     let sy = 3;
 
     for (let attempt = 0; attempt < 60; attempt++) {
-      if (i < Math.min(40, count) && attempt < 25) {
+      if (i < Math.min(Math.round(count * 0.55), count) && attempt < 25) {
         const poi = POIS[i % POIS.length];
         const ang = Math.random() * Math.PI * 2;
         const r = 16 + Math.random() * (poi.radius + 18);
@@ -276,7 +276,10 @@ export function spawnBots(
 
     bots.push({
       id: i + 1,
-      name: BOT_NAMES[i % BOT_NAMES.length],
+      name:
+        i < BOT_NAMES.length
+          ? BOT_NAMES[i]
+          : `${BOT_NAMES[i % BOT_NAMES.length]}_${Math.floor(i / BOT_NAMES.length) + 1}`,
       alive: true,
       pos: new THREE.Vector3(startX, startY, startZ),
       velY: 0,
@@ -911,9 +914,21 @@ export function updateBots(ctx: BotUpdateContext) {
       bot.chestSeekTimer = 0;
     }
 
-    // Perception & decision tick (~4-5 times/sec)
+    // Perception & decision tick (distance-scaled when 100–200 bots are active)
     if (bot.thinkTimer <= 0) {
-      bot.thinkTimer = 0.18 + Math.random() * 0.12;
+      if (bots.length >= 90) {
+        const thinkDistSq =
+          (bot.pos.x - cameraPos.x) * (bot.pos.x - cameraPos.x) +
+          (bot.pos.z - cameraPos.z) * (bot.pos.z - cameraPos.z);
+        bot.thinkTimer =
+          thinkDistSq > 260 * 260
+            ? 0.72 + Math.random() * 0.22
+            : thinkDistSq > 145 * 145
+              ? 0.36 + Math.random() * 0.14
+              : 0.19 + Math.random() * 0.12;
+      } else {
+        bot.thinkTimer = 0.18 + Math.random() * 0.12;
+      }
       thinkForBot(bot, ctx);
       if (bot.vehicleUid !== null) continue;
     }
@@ -1136,12 +1151,14 @@ export function updateBots(ctx: BotUpdateContext) {
     bot.rig.root.position.copy(bot.pos);
     bot.rig.root.rotation.y = bot.yaw;
 
-    // Distance LOD for skeletal limb animation (all visible bots animate legs clearly!)
+    // Distance LOD for skeletal limb animation (scales smoothly up to 200 bots)
     const camDistSq =
       (bot.pos.x - cameraPos.x) * (bot.pos.x - cameraPos.x) +
       (bot.pos.z - cameraPos.z) * (bot.pos.z - cameraPos.z);
-    const isNear = camDistSq < 125 * 125;
-    const isMid = !isNear && camDistSq < 190 * 190 && (i + animFrameCounter) % 2 === 0;
+    const nearSq = bots.length >= 90 ? 105 * 105 : 125 * 125;
+    const midSq = bots.length >= 90 ? 165 * 165 : 190 * 190;
+    const isNear = camDistSq < nearSq;
+    const isMid = !isNear && camDistSq < midSq && (i + animFrameCounter) % 2 === 0;
     if (isNear || isMid) {
       const animSpeed = moveLen > 0.1 ? Math.max(actualSpeed, moveSpeed * 0.45) : 0;
       animateCharacterRig(
