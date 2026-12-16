@@ -1,11 +1,16 @@
-<div align="center">
+# Horizon Royale — Battle Royale 3D
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+## Lancer le jeu en local (Mac / Windows / Linux)
 
-  <h1>Built with AI Studio</h2>
+1. Installez **Node.js** (version 18 ou plus récente) depuis https://nodejs.org si ce n'est pas déjà fait.
+2. Décompressez ce fichier `.zip`.
+3. Ouvrez un **Terminal** dans le dossier décompressé :
+   - Sur Mac : faites un clic droit sur le dossier → *Services* → *Nouveau terminal au dossier*.
+4. Exécutez les deux commandes suivantes :
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+```bash
+npm install
+npm run dev
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+5. Ouvrez votre navigateur à l'adresse affichée : `http://localhost:3000`.

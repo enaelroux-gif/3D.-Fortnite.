@@ -1,0 +1,6 @@
+{
+  "name": "Horizon Royale 3D",
+  "description": "Jeu vidéo 3D Battle Royale original dans le navigateur avec 50 bots IA, île complète, armes fictives, coffres et zone de sécurité dynamique.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
