@@ -30,9 +30,13 @@ import {
   WATER_LEVEL,
 } from './terrain';
 import type {
+  AirCockpitHudState,
+  AirCockpitTargetBlip,
+  AirplaneVariant,
   BotCountOption,
   CharacterSkinId,
   ChestEntity,
+  GameMode,
   GamePhase,
   GraphicsQuality,
   HudSnapshot,
@@ -48,7 +52,7 @@ import type {
   WeaponId,
   WeaponSlot,
 } from './types';
-import { disposeSharedVehicleAssets } from './vehicles';
+import { createAirplaneEntity, disposeSharedVehicleAssets } from './vehicles';
 import {
   createWeaponSlot,
   getWeaponDamage,
@@ -61,6 +65,8 @@ import { buildWorld, createLootMesh, type WorldData } from './worldBuilder';
 const DEFAULT_BOTS: BotCountOption = 50;
 const MAX_TRACERS = 160;
 const MAX_PARTICLES = 150;
+const AIR_HOMING_COOLDOWN_SEC = 10.0;
+const AIR_LOCK_REQUIRED_SEC = 15.0;
 
 interface ActiveProjectile {
   active: boolean;
@@ -78,6 +84,7 @@ interface ActiveProjectile {
   weaponId: WeaponId;
   isRocket: boolean;
   weaponLabel?: string;
+  homingTargetVehicleUid?: number | null;
   mesh: THREE.Mesh;
 }
 
@@ -124,6 +131,12 @@ const _upVec = new THREE.Vector3(0, 1, 0);
 const _zAxis = new THREE.Vector3(0, 0, 1);
 const _lookAtTmp = new THREE.Vector3();
 const _vehPosTmp = new THREE.Vector3();
+const _projTmp = new THREE.Vector3();
+const _cockpitEye = new THREE.Vector3();
+const _cockpitLook = new THREE.Vector3();
+const _cockpitUp = new THREE.Vector3();
+const _homingDesiredDir = new THREE.Vector3();
+const _airPlayerFwd = new THREE.Vector3();
 
 function isRendererSoftwareWebGL(renderer: THREE.WebGLRenderer): boolean {
   try {
@@ -580,6 +593,7 @@ export class BattleRoyaleEngine {
   private contextLost = false;
   private quality: GraphicsQuality = 'imac_optimized';
   private sensitivity = 1.0;
+  private gameMode: GameMode = 'battle_royale';
   private botCount: BotCountOption = DEFAULT_BOTS;
   private characterSkin: CharacterSkinId = 'horizon_scout';
   private autoAimPreference = false;
@@ -674,6 +688,10 @@ export class BattleRoyaleEngine {
   private nearbyGasStationName: string | null = null;
   private refuelSoundCooldown = 0;
   private scopeRangeMeters: number | null = null;
+  private airLockTargetUid: number | null = null;
+  private airLockSeconds = 0;
+  private airLocked = false;
+  private airMouseTurnAccum = 0;
 
   // Match telemetry
   private eliminations = 0;
@@ -827,6 +845,7 @@ export class BattleRoyaleEngine {
         shooterName: '',
         weaponId: 'cyclone_ar',
         isRocket: false,
+        homingTargetVehicleUid: null,
         mesh,
       });
     }
@@ -870,6 +889,11 @@ export class BattleRoyaleEngine {
 
   public setSensitivity(val: number) {
     this.sensitivity = val;
+  }
+
+  public setGameMode(mode: GameMode) {
+    this.gameMode = mode;
+    this.emitHud();
   }
 
   public setBotCount(count: BotCountOption) {
@@ -975,8 +999,12 @@ export class BattleRoyaleEngine {
 
   private setupMatchWorld(forMenu = false) {
     this.clearDynamicWorld();
+    this.camera.up.set(0, 1, 0);
     this.matchSeed = Math.floor(Math.random() * 999999) + 1;
-    this.world = buildWorld(this.matchSeed);
+    const airOnly = !forMenu && this.gameMode === 'air_combat';
+    this.terrainMesh.visible = !airOnly;
+    this.waterMesh.visible = !airOnly;
+    this.world = buildWorld(this.matchSeed, forMenu ? 'battle_royale' : this.gameMode);
     this.scene.add(this.world.worldGroup);
 
     // Randomize Battle Bus flight corridor across the island
@@ -991,10 +1019,71 @@ export class BattleRoyaleEngine {
     this.busYaw = Math.atan2(this.busEndX - this.busStartX, this.busEndZ - this.busStartZ);
     this.busProgress = 0.05;
 
+    let playerSpawnPlane: VehicleEntity | null = null;
     if (forMenu) {
       this.dropState = 'ground';
       this.busGroup.visible = false;
       this.playerPos.set(0, getTerrainHeight(0, 18), 18);
+    } else if (airOnly) {
+      this.dropState = 'ground';
+      this.busGroup.visible = false;
+      let px = 0;
+      let pz = 0;
+      const py = 88;
+      for (let attempt = 0; attempt < 25; attempt++) {
+        const startAng = Math.random() * Math.PI * 2;
+        const startRad = 220 + attempt * 8;
+        px = Math.cos(startAng) * startRad;
+        pz = Math.sin(startAng) * startRad;
+        let blocked = false;
+        for (let bi = 0; bi < this.world.boxColliders.length; bi++) {
+          const b = this.world.boxColliders[bi];
+          if (
+            py + 6 >= b.minY &&
+            py - 6 <= b.maxY &&
+            px >= b.minX - 16 &&
+            px <= b.maxX + 16 &&
+            pz >= b.minZ - 16 &&
+            pz <= b.maxZ + 16
+          ) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked) break;
+      }
+      const pYaw = Math.atan2(-px, -pz);
+      const planeVariant: AirplaneVariant =
+        this.characterSkin === 'f1_racer' || this.characterSkin === 'apex_phantom'
+          ? 'jet_red'
+          : this.characterSkin === 'valkyrie_prime'
+            ? 'bush_gold'
+            : 'jet_blue';
+      playerSpawnPlane = createAirplaneEntity(
+        999,
+        px,
+        py,
+        pz,
+        pYaw,
+        planeVariant,
+        this.world.disposables.materials,
+        true,
+      );
+      playerSpawnPlane.airborne = true;
+      playerSpawnPlane.speed = 35;
+      playerSpawnPlane.hp = 500;
+      playerSpawnPlane.maxHp = 500;
+      playerSpawnPlane.fuel = 220;
+      playerSpawnPlane.maxFuel = 220;
+      if (playerSpawnPlane.cockpitHideParts) {
+        for (let ci = 0; ci < playerSpawnPlane.cockpitHideParts.length; ci++) {
+          playerSpawnPlane.cockpitHideParts[ci].visible = false;
+        }
+      }
+      this.world.worldGroup.add(playerSpawnPlane.group);
+      this.world.vehicles.push(playerSpawnPlane);
+      this.syncVehicleTransform(playerSpawnPlane);
+      this.playerPos.set(px, py + 0.5, pz);
     } else {
       this.dropState = 'bus';
       const bx = THREE.MathUtils.lerp(this.busStartX, this.busEndX, this.busProgress);
@@ -1007,10 +1096,10 @@ export class BattleRoyaleEngine {
 
     this.playerVelY = 0;
     this.playerGrounded = forMenu;
-    this.playerBodyYaw = this.busYaw;
-    this.camYaw = this.busYaw + Math.PI;
-    this.camPitch = forMenu ? 0.2 : 0.44;
-    this.currentCamDist = forMenu ? 4.6 : 19.5;
+    this.playerBodyYaw = playerSpawnPlane ? playerSpawnPlane.yaw : this.busYaw;
+    this.camYaw = (playerSpawnPlane ? playerSpawnPlane.yaw : this.busYaw) + Math.PI;
+    this.camPitch = forMenu ? 0.2 : airOnly ? 0 : 0.44;
+    this.currentCamDist = forMenu ? 4.6 : airOnly ? 15.8 : 19.5;
     this.playerAlive = true;
     this.playerHp = 100;
     this.playerShield = 50;
@@ -1023,12 +1112,16 @@ export class BattleRoyaleEngine {
     this.isCrouching = false;
     this.camPivotHeight = 1.58;
     this.autoAimLocked = false;
-    this.activeVehicle = null;
-    this.fuelCans = 0;
+    this.activeVehicle = playerSpawnPlane;
+    this.fuelCans = airOnly ? 2 : 0;
     this.isRefueling = false;
     this.nearbyGasStationName = null;
     this.refuelSoundCooldown = 0;
     this.scopeRangeMeters = null;
+    this.airLockTargetUid = null;
+    this.airLockSeconds = 0;
+    this.airLocked = false;
+    this.airMouseTurnAccum = 0;
 
     this.eliminations = 0;
     this.damageDealt = 0;
@@ -1065,20 +1158,20 @@ export class BattleRoyaleEngine {
     // Player Rig + attached Glider
     this.playerRig = createCharacterRig(true, 0, this.characterSkin);
     this.playerRig.root.position.copy(this.playerPos);
-    this.playerRig.root.visible = forMenu;
+    this.playerRig.root.visible = forMenu && !playerSpawnPlane;
     setRigWeaponVisual(this.playerRig, 'pulse_pistol');
     this.gliderGroup = createGliderMesh();
     this.playerRig.root.add(this.gliderGroup);
     this.scene.add(this.playerRig.root);
 
-    // Spawn 0 / 25 / 50 / 75 Enemy Bots (aboard the flying Battle Bus in live matches)
+    // Spawn 0 / 25 / 50 / 75 / 100 / 200 Enemy Bots (airborne planes in air_combat, Battle Bus in BR)
     this.bots = spawnBots(
       this.botCount,
-      forMenu ? this.playerPos.x : -99999,
-      forMenu ? this.playerPos.z : -99999,
+      forMenu || airOnly ? this.playerPos.x : -99999,
+      forMenu || airOnly ? this.playerPos.z : -99999,
       this.scene,
       this.world,
-      forMenu
+      forMenu || airOnly
         ? undefined
         : {
             startX: this.busStartX,
@@ -1086,6 +1179,7 @@ export class BattleRoyaleEngine {
             endX: this.busEndX,
             endZ: this.busEndZ,
           },
+      forMenu ? 'battle_royale' : this.gameMode,
     );
   }
 
@@ -1093,6 +1187,7 @@ export class BattleRoyaleEngine {
     overrideBotCount?: BotCountOption,
     overrideAutoAim?: boolean,
     overrideCharacterSkin?: CharacterSkinId,
+    overrideGameMode?: GameMode,
   ) {
     if (overrideBotCount !== undefined) {
       this.botCount = overrideBotCount;
@@ -1102,6 +1197,9 @@ export class BattleRoyaleEngine {
     }
     if (overrideCharacterSkin !== undefined) {
       this.characterSkin = overrideCharacterSkin;
+    }
+    if (overrideGameMode !== undefined) {
+      this.gameMode = overrideGameMode;
     }
     // Lock whether auto-recalibration is allowed for this match (can be toggled with I if allowed)
     this.matchAutoAimAllowed = this.autoAimPreference;
@@ -1317,7 +1415,9 @@ export class BattleRoyaleEngine {
     } else if ((k === 'e' || k === 'f') && !e.repeat) {
       if (this.dropState !== 'ground') return;
       if (this.activeVehicle) {
-        this.exitActiveVehicle();
+        if (this.gameMode !== 'air_combat') {
+          this.exitActiveVehicle();
+        }
       } else {
         this.tryPlayerInteract();
       }
@@ -1420,12 +1520,46 @@ export class BattleRoyaleEngine {
   private handleMouseMove = (e: MouseEvent) => {
     if (this.phase !== 'playing') return;
 
+    const fovScale = Math.max(0.22, Math.min(1, this.camera.fov / 68));
+
+    // In air_combat cockpit mode, mouse steers the aircraft nose directly (forward-locked view)
+    if (this.gameMode === 'air_combat' && this.activeVehicle?.kind === 'airplane') {
+      const v = this.activeVehicle;
+      const airSens = 0.0019 * this.sensitivity * fovScale;
+      let dx = 0;
+      let dy = 0;
+      if (this.pointerLocked) {
+        dx = e.movementX;
+        dy = e.movementY;
+      } else if (this.isDraggingLook || this.isAiming) {
+        dx = (e.clientX - this.lastPointerX) * 1.35;
+        dy = (e.clientY - this.lastPointerY) * 1.35;
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+      } else {
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+      }
+      if (dx !== 0 || dy !== 0) {
+        const turnDelta = -dx * airSens;
+        v.yaw += turnDelta;
+        v.pitch = THREE.MathUtils.clamp(v.pitch - dy * airSens, -0.58, 0.62);
+        this.airMouseTurnAccum = THREE.MathUtils.clamp(
+          this.airMouseTurnAccum + turnDelta * 4.5,
+          -1,
+          1,
+        );
+        this.camYaw = v.yaw + Math.PI;
+        this.camPitch = -v.pitch;
+      }
+      return;
+    }
+
     const maxDownPitch =
       this.activeVehicle &&
       (this.activeVehicle.kind === 'airplane' || this.activeVehicle.kind === 'helicopter')
         ? 1.24
         : 0.95;
-    const fovScale = Math.max(0.22, Math.min(1, this.camera.fov / 68));
     const sens = 0.0022 * this.sensitivity * fovScale;
     if (this.pointerLocked) {
       this.camYaw -= e.movementX * sens;
@@ -2045,6 +2179,13 @@ export class BattleRoyaleEngine {
     v.group.updateMatrixWorld(true);
     _muzzlePos.set(sideOffset, localY, localZ).applyMatrix4(v.visualPivot.matrixWorld);
 
+    // In air_combat cockpit mode, weapons strictly fire forward along the aircraft nose sightline
+    if (this.gameMode === 'air_combat' && v.kind === 'airplane') {
+      _aimTarget.set(0, 3.05, 190).applyMatrix4(v.visualPivot.matrixWorld);
+      _shotDir.copy(_aimTarget).sub(_muzzlePos).normalize();
+      return;
+    }
+
     const cosY = Math.cos(v.yaw);
     const sinY = Math.sin(v.yaw);
     const sinP = Math.sin(v.pitch);
@@ -2078,6 +2219,7 @@ export class BattleRoyaleEngine {
         maxRange,
         this.world.boxColliders,
         this.world.cylinderColliders,
+        this.gameMode !== 'air_combat',
       );
       if (bestDist < minRayDist) bestDist = maxRange;
 
@@ -2132,6 +2274,7 @@ export class BattleRoyaleEngine {
       maxRange,
       this.world.boxColliders,
       this.world.cylinderColliders,
+      this.gameMode !== 'air_combat',
     );
 
     for (let i = 0; i < this.bots.length; i++) {
@@ -2215,11 +2358,18 @@ export class BattleRoyaleEngine {
       return;
     }
 
-    v.gunCooldown = 0.125;
-    const spread = this.isAiming ? 0.004 : 0.0085;
+    const isAirCombatLaser = this.gameMode === 'air_combat' && v.kind === 'airplane';
+    v.gunCooldown = isAirCombatLaser ? 0.115 : 0.125;
+    const spread = isAirCombatLaser ? 0.0018 : this.isAiming ? 0.004 : 0.0085;
     for (const sideSign of [-1, 1]) {
       this.computeAircraftMuzzleAndTarget(v, sideSign, false);
-      this.spawnImpactParticles(_muzzlePos.x, _muzzlePos.y, _muzzlePos.z, 0xfef08a, 2);
+      this.spawnImpactParticles(
+        _muzzlePos.x,
+        _muzzlePos.y,
+        _muzzlePos.z,
+        isAirCombatLaser ? 0x4ade80 : 0xfef08a,
+        2,
+      );
 
       const dx = _shotDir.x + (Math.random() - 0.5) * spread;
       const dy = _shotDir.y + (Math.random() - 0.5) * spread;
@@ -2233,14 +2383,14 @@ export class BattleRoyaleEngine {
         dx * inv,
         dy * inv,
         dz * inv,
-        320,
-        540,
-        28,
+        isAirCombatLaser ? 420 : 320,
+        isAirCombatLaser ? 650 : 540,
+        isAirCombatLaser ? 34 : 28,
         0,
         'Vous',
         'cyclone_ar',
         false,
-        'Canons 20mm',
+        isAirCombatLaser ? 'Canons Laser' : 'Canons 20mm',
       );
       this.shotsFired++;
     }
@@ -2259,6 +2409,60 @@ export class BattleRoyaleEngine {
     ) {
       return;
     }
+
+    if (this.gameMode === 'air_combat' && v.kind === 'airplane') {
+      v.rocketCooldown = AIR_HOMING_COOLDOWN_SEC;
+      const lockedUid = this.airLocked && this.airLockTargetUid !== null ? this.airLockTargetUid : null;
+      if (lockedUid !== null) {
+        this.computeAircraftMuzzleAndTarget(v, 0, true);
+        this.spawnImpactParticles(_muzzlePos.x, _muzzlePos.y, _muzzlePos.z, 0x22ffaa, 6);
+        this.spawnProjectile(
+          _muzzlePos.x,
+          _muzzlePos.y,
+          _muzzlePos.z,
+          _shotDir.x,
+          _shotDir.y,
+          _shotDir.z,
+          290,
+          900,
+          250,
+          0,
+          'Vous',
+          'thunder_shotgun',
+          true,
+          'Laser Autoguidé',
+          lockedUid,
+        );
+        this.shotsFired++;
+      } else {
+        for (const sideSign of [-1, 1]) {
+          this.computeAircraftMuzzleAndTarget(v, sideSign, true);
+          this.spawnImpactParticles(_muzzlePos.x, _muzzlePos.y, _muzzlePos.z, 0x34d399, 4);
+          this.spawnProjectile(
+            _muzzlePos.x,
+            _muzzlePos.y,
+            _muzzlePos.z,
+            _shotDir.x,
+            _shotDir.y,
+            _shotDir.z,
+            250,
+            660,
+            115,
+            0,
+            'Vous',
+            'thunder_shotgun',
+            true,
+            'Roquettes Laser',
+            null,
+          );
+          this.shotsFired++;
+        }
+      }
+      this.sound.playRocketLaunch();
+      this.emitHud();
+      return;
+    }
+
     v.rocketCooldown = 2.4;
 
     for (const sideSign of [-1, 1]) {
@@ -2301,6 +2505,7 @@ export class BattleRoyaleEngine {
     weaponId: WeaponId,
     isRocket = false,
     weaponLabel?: string,
+    homingTargetVehicleUid: number | null = null,
   ) {
     for (let i = 0; i < this.projectiles.length; i++) {
       const p = this.projectiles[i];
@@ -2320,25 +2525,37 @@ export class BattleRoyaleEngine {
         p.weaponId = weaponId;
         p.isRocket = isRocket;
         p.weaponLabel = weaponLabel;
+        p.homingTargetVehicleUid = homingTargetVehicleUid;
 
         const mat = p.mesh.material as THREE.MeshBasicMaterial;
         const isNaval20mm = weaponLabel === 'Canon 20mm Naval';
         const isAir20mm = weaponLabel === 'Canons 20mm';
+        const isHomingLaser = weaponLabel === 'Laser Autoguidé';
+        const isLaserBolt = weaponLabel === 'Canons Laser';
+        const isLaserRocket = weaponLabel === 'Roquettes Laser';
         mat.color.setHex(
-          isRocket
-            ? 0xf97316
-            : isNaval20mm
-              ? 0x38bdf8
-              : isAir20mm
-                ? 0xfde047
-                : shooterId === 0
-                  ? 0xfef08a
-                  : WEAPON_SPECS[weaponId].accentHex,
+          isHomingLaser
+            ? 0x22ffaa
+            : isLaserRocket
+              ? 0x34d399
+              : isLaserBolt
+                ? shooterId === 0
+                  ? 0x4ade80
+                  : 0xff3b5c
+                : isRocket
+                  ? 0xf97316
+                  : isNaval20mm
+                    ? 0x38bdf8
+                    : isAir20mm
+                      ? 0xfde047
+                      : shooterId === 0
+                        ? 0xfef08a
+                        : WEAPON_SPECS[weaponId].accentHex,
         );
         p.mesh.scale.set(
-          isRocket ? 2.8 : isAir20mm ? 2.35 : isNaval20mm ? 1.85 : 1.35,
-          isRocket ? 2.8 : isAir20mm ? 2.35 : isNaval20mm ? 1.85 : 1.35,
-          isRocket ? 3.2 : isAir20mm ? 2.15 : isNaval20mm ? 1.85 : 1.15,
+          isHomingLaser ? 3.5 : isLaserRocket ? 3.1 : isLaserBolt ? 2.85 : isRocket ? 2.8 : isAir20mm ? 2.35 : isNaval20mm ? 1.85 : 1.35,
+          isHomingLaser ? 3.5 : isLaserRocket ? 3.1 : isLaserBolt ? 2.85 : isRocket ? 2.8 : isAir20mm ? 2.35 : isNaval20mm ? 1.85 : 1.35,
+          isHomingLaser ? 6.5 : isLaserRocket ? 4.8 : isLaserBolt ? 4.8 : isRocket ? 3.2 : isAir20mm ? 2.15 : isNaval20mm ? 1.85 : 1.15,
         );
         p.mesh.position.set(x, y, z);
         _shotDir.set(dx, dy, dz);
@@ -2406,6 +2623,41 @@ export class BattleRoyaleEngine {
       const p = this.projectiles[i];
       if (!p.active) continue;
 
+      // 15s-locked homing laser steering in 3D space
+      if (p.homingTargetVehicleUid != null) {
+        let targetVeh: VehicleEntity | null = null;
+        for (let vi = 0; vi < this.world.vehicles.length; vi++) {
+          const cand = this.world.vehicles[vi];
+          if (cand.uid === p.homingTargetVehicleUid && !cand.destroyed) {
+            targetVeh = cand;
+            break;
+          }
+        }
+        if (targetVeh) {
+          const curSpeed = Math.hypot(p.vx, p.vy, p.vz) || 290;
+          _homingDesiredDir.set(
+            targetVeh.x - p.x,
+            targetVeh.y + targetVeh.height * 0.5 - p.y,
+            targetVeh.z - p.z,
+          );
+          if (_homingDesiredDir.lengthSq() > 0.01) {
+            _homingDesiredDir.normalize();
+            const invSpd = 1 / curSpeed;
+            const turnBlend = Math.min(1, dt * 6.5);
+            const nx = p.vx * invSpd + (_homingDesiredDir.x - p.vx * invSpd) * turnBlend;
+            const ny = p.vy * invSpd + (_homingDesiredDir.y - p.vy * invSpd) * turnBlend;
+            const nz = p.vz * invSpd + (_homingDesiredDir.z - p.vz * invSpd) * turnBlend;
+            const nInv = 1 / (Math.hypot(nx, ny, nz) || 1);
+            p.vx = nx * nInv * curSpeed;
+            p.vy = ny * nInv * curSpeed;
+            p.vz = nz * nInv * curSpeed;
+            _shotDir.set(nx * nInv, ny * nInv, nz * nInv);
+            _quatTmp.setFromUnitVectors(_zAxis, _shotDir);
+            p.mesh.quaternion.copy(_quatTmp);
+          }
+        }
+      }
+
       const stepX = p.vx * dt;
       const stepY = p.vy * dt;
       const stepZ = p.vz * dt;
@@ -2416,7 +2668,7 @@ export class BattleRoyaleEngine {
       const dirY = stepY / stepLen;
       const dirZ = stepZ / stepLen;
 
-      // 1. Check environment collision along segment
+      // 1. Check environment collision along segment (skip invisible terrain in air_combat)
       const envHitDist = raycastEnvironment(
         p.x,
         p.y,
@@ -2427,6 +2679,7 @@ export class BattleRoyaleEngine {
         stepLen,
         this.world.boxColliders,
         this.world.cylinderColliders,
+        this.gameMode !== 'air_combat',
       );
 
       // 2. Check character & vehicle hits along segment up to envHitDist
@@ -2479,11 +2732,14 @@ export class BattleRoyaleEngine {
         }
       }
 
-      // Check intact vehicles (bullets spark & deal damage to 500 PV armor)
+      // Check intact vehicles (bullets spark & deal damage to armor; airborne jets get wider wingspan hitbox)
       for (let vIdx = 0; vIdx < this.world.vehicles.length; vIdx++) {
         const veh = this.world.vehicles[vIdx];
         if (veh.destroyed) continue;
         if (veh === this.activeVehicle && p.shooterId === 0) continue;
+        const isFlyingPlane = veh.kind === 'airplane' && veh.airborne;
+        const hitRad = isFlyingPlane ? veh.radius * 1.65 : veh.radius;
+        const hitH = isFlyingPlane ? veh.height + 0.6 : veh.height;
         _vehPosTmp.set(veh.x, veh.y, veh.z);
         const d = segmentVsCharacter(
           p.x,
@@ -2494,8 +2750,8 @@ export class BattleRoyaleEngine {
           dirZ,
           hitDist,
           _vehPosTmp,
-          veh.radius,
-          veh.height,
+          hitRad,
+          hitH,
         );
         if (d !== null && d < hitDist) {
           hitDist = d;
@@ -2555,32 +2811,52 @@ export class BattleRoyaleEngine {
       p.mesh.position.set(p.x, p.y, p.z);
 
       if (p.isRocket && Math.random() < dt * 42) {
-        this.spawnImpactParticles(p.x, p.y, p.z, Math.random() < 0.55 ? 0xfb923c : 0x94a3b8, 1);
+        const trailHex =
+          p.weaponLabel === 'Laser Autoguidé'
+            ? Math.random() < 0.6
+              ? 0x22ffaa
+              : 0xfacc15
+            : p.weaponLabel === 'Roquettes Laser'
+              ? 0x34d399
+              : Math.random() < 0.55
+                ? 0xfb923c
+                : 0x94a3b8;
+        this.spawnImpactParticles(p.x, p.y, p.z, trailHex, 1);
+      } else if (p.weaponLabel === 'Canons Laser' && Math.random() < dt * 18) {
+        this.spawnImpactParticles(
+          p.x,
+          p.y,
+          p.z,
+          p.shooterId === 0 ? 0x4ade80 : 0xff3b5c,
+          1,
+        );
       }
 
-      const terrainFloorY = getTerrainHeight(p.x, p.z);
-      const walkableSlabY =
-        p.vy < -0.05 && p.y < 24
-          ? getWalkableGroundY(p.x, p.z, p.y - stepY + 0.35, this.world.floorSlabs)
-          : terrainFloorY;
-      const surfaceFloorY = Math.max(terrainFloorY, walkableSlabY);
-      if (p.y <= surfaceFloorY + 0.08) {
-        if (p.isRocket) {
-          this.explodeRocket(
-            p.x,
-            surfaceFloorY + 0.15,
-            p.z,
-            p.shooterId,
-            p.shooterName,
-            p.weaponLabel || 'Roquettes',
-          );
-        } else {
-          const isHeavy20mm = p.weaponLabel === 'Canons 20mm' || p.weaponLabel === 'Canon 20mm Naval';
-          this.spawnImpactParticles(p.x, surfaceFloorY + 0.14, p.z, isHeavy20mm ? 0xfbbf24 : 0xcbd5e1, isHeavy20mm ? 6 : 3);
+      if (this.gameMode !== 'air_combat') {
+        const terrainFloorY = getTerrainHeight(p.x, p.z);
+        const walkableSlabY =
+          p.vy < -0.05 && p.y < 24
+            ? getWalkableGroundY(p.x, p.z, p.y - stepY + 0.35, this.world.floorSlabs)
+            : terrainFloorY;
+        const surfaceFloorY = Math.max(terrainFloorY, walkableSlabY);
+        if (p.y <= surfaceFloorY + 0.08) {
+          if (p.isRocket) {
+            this.explodeRocket(
+              p.x,
+              surfaceFloorY + 0.15,
+              p.z,
+              p.shooterId,
+              p.shooterName,
+              p.weaponLabel || 'Roquettes',
+            );
+          } else {
+            const isHeavy20mm = p.weaponLabel === 'Canons 20mm' || p.weaponLabel === 'Canon 20mm Naval';
+            this.spawnImpactParticles(p.x, surfaceFloorY + 0.14, p.z, isHeavy20mm ? 0xfbbf24 : 0xcbd5e1, isHeavy20mm ? 6 : 3);
+          }
+          p.active = false;
+          p.mesh.visible = false;
+          continue;
         }
-        p.active = false;
-        p.mesh.visible = false;
-        continue;
       }
 
       if (p.distTraveled >= p.maxRange) {
@@ -2637,14 +2913,15 @@ export class BattleRoyaleEngine {
     }
 
     if (this.world) {
+      const baseVehDmg = weaponLabel === 'Laser Autoguidé' ? 260 : 135;
       for (let i = 0; i < this.world.vehicles.length; i++) {
         const veh = this.world.vehicles[i];
         if (veh.destroyed) continue;
         if (veh === this.activeVehicle && shooterId === 0) continue;
         const d = Math.hypot(veh.x - x, veh.z - z);
         if (d <= blastRadius + veh.radius && Math.abs(veh.y + 1.0 - y) <= 9.5) {
-          const falloff = Math.max(0.32, 1 - d / (blastRadius + veh.radius));
-          const vDmg = Math.round(135 * falloff);
+          const falloff = Math.max(0.35, 1 - d / (blastRadius + veh.radius));
+          const vDmg = Math.round(baseVehDmg * falloff);
           hitAny = true;
           this.damageVehicle(veh, vDmg, shooterId, shooterName);
         }
@@ -2755,8 +3032,8 @@ export class BattleRoyaleEngine {
       if (killerBot) killerBot.eliminations++;
     }
 
-    // Drop bot's weapon + medkit/shield orb
-    if (this.world) {
+    // Drop bot's weapon + medkit/shield orb on the island (skipped in pure sky air_combat)
+    if (this.world && this.gameMode !== 'air_combat') {
       const ly = getWalkableGroundY(bot.pos.x, bot.pos.z, bot.pos.y + 0.5, this.world.floorSlabs);
       const wMesh = createLootMesh('weapon', bot.weapon.id, bot.weapon.rarity);
       wMesh.position.set(bot.pos.x, ly, bot.pos.z);
@@ -3449,11 +3726,18 @@ export class BattleRoyaleEngine {
     this.spawnImpactParticles(v.x, v.y + 1.6, v.z, 0xef4444, 8);
     this.spawnImpactParticles(v.x, v.y + 2.0, v.z, 0x334155, 8);
 
-    // Eject player if inside the exploding vehicle
+    // Eject player if inside the exploding vehicle (in pure-sky air_combat, plane destruction is fatal)
     if (this.activeVehicle === v) {
       this.activeVehicle = null;
       this.isRefueling = false;
       this.nearbyGasStationName = null;
+
+      if (this.gameMode === 'air_combat') {
+        this.damageFlash = 1.0;
+        this.handlePlayerEliminated(attackerName || 'Explosion', v.name);
+        return;
+      }
+
       const gY = this.world
         ? getWalkableGroundY(v.x, v.z, v.y + 1.5, this.world.floorSlabs)
         : getTerrainHeight(v.x, v.z);
@@ -3501,10 +3785,11 @@ export class BattleRoyaleEngine {
       if (occBot && occBot.alive) {
         occBot.vehicleUid = null;
         occBot.vehicleCooldown = 14;
-        occBot.rig.root.visible = true;
+        occBot.rig.root.visible = this.gameMode !== 'air_combat';
         occBot.pos.set(v.x, v.y + 0.8, v.z);
         occBot.rig.root.position.copy(occBot.pos);
-        const ejectDmg = v.kind === 'airplane' ? 120 : 95;
+        const ejectDmg =
+          this.gameMode === 'air_combat' ? 250 : v.kind === 'airplane' ? 120 : 95;
         let rem = ejectDmg;
         if (occBot.shield > 0) {
           const abs = Math.min(occBot.shield, rem);
@@ -3943,10 +4228,12 @@ export class BattleRoyaleEngine {
           ? 1
           : 0);
 
+      const airOnly = this.gameMode === 'air_combat';
       const engineRunning = hasFuel && !v.engineOff;
 
       if (engineRunning) {
-        const burn = boost ? 2.9 : v.airborne ? 1.55 : throttle !== 0 ? 0.9 : 0.2;
+        const burnRate = airOnly ? 0.52 : 1.0;
+        const burn = (boost ? 2.9 : v.airborne ? 1.55 : throttle !== 0 ? 0.9 : 0.2) * burnRate;
         v.fuel = Math.max(0, v.fuel - burn * dt);
       }
 
@@ -3968,16 +4255,19 @@ export class BattleRoyaleEngine {
       const yawRate = v.airborne ? 1.35 : 1.15 * Math.min(1, Math.abs(v.speed) / 6);
       const yawDelta = steerInput * yawRate * dt;
       v.yaw += yawDelta;
-      if (Math.abs(yawDelta) > 0.0001) {
+      if (airOnly) {
+        this.camYaw = v.yaw + Math.PI;
+      } else if (Math.abs(yawDelta) > 0.0001) {
         this.camYaw += yawDelta * 0.85;
       }
 
-      const groundAtPlane = Math.max(
-        0.5,
-        getWalkableGroundY(v.x, v.z, v.y + 0.8, this.world.floorSlabs),
-      );
+      const groundAtPlane = airOnly
+        ? 10
+        : Math.max(0.5, getWalkableGroundY(v.x, v.z, v.y + 0.8, this.world.floorSlabs));
 
-      if (!v.airborne && engineRunning) {
+      if (airOnly) {
+        v.airborne = true;
+      } else if (!v.airborne && engineRunning) {
         if ((v.speed > 15 && climbInput > 0) || v.speed > 24) {
           v.airborne = true;
           v.pitch = Math.max(v.pitch, 0.16);
@@ -3994,8 +4284,8 @@ export class BattleRoyaleEngine {
             v.pitch = THREE.MathUtils.damp(v.pitch, -0.1, 1.8, dt);
           }
         } else if (climbInput !== 0) {
-          v.pitch = THREE.MathUtils.clamp(v.pitch + climbInput * 0.72 * dt, -0.48, 0.54);
-        } else {
+          v.pitch = THREE.MathUtils.clamp(v.pitch + climbInput * 0.72 * dt, airOnly ? -0.58 : -0.48, airOnly ? 0.62 : 0.54);
+        } else if (!airOnly) {
           v.pitch = THREE.MathUtils.damp(v.pitch, 0.01, 1.3, dt);
         }
 
@@ -4003,20 +4293,20 @@ export class BattleRoyaleEngine {
         const vertSpd = v.speed * Math.sin(v.pitch);
         _vehPosTmp.set(
           v.x + Math.sin(v.yaw) * horizSpd * dt,
-          Math.min(165, v.y + vertSpd * dt),
+          Math.min(airOnly ? 182 : 165, v.y + vertSpd * dt),
           v.z + Math.cos(v.yaw) * horizSpd * dt,
         );
 
-        // Low-altitude collision check against hangars, towers & structures
-        if (_vehPosTmp.y < 36) {
-          const hitBuilding = resolveHorizontalCollisions(
+        // Collision check against floating sky-islands (all altitudes in air_combat) or low-altitude buildings
+        if (airOnly || _vehPosTmp.y < 36) {
+          const hitObstacle = resolveHorizontalCollisions(
             _vehPosTmp,
             2.35,
             3.6,
             this.world.boxColliders,
             this.world.cylinderColliders,
           );
-          if (hitBuilding) {
+          if (hitObstacle) {
             const impactDmg = Math.max(45, Math.round(v.speed * 2.4));
             v.speed = Math.max(15, v.speed * 0.55);
             _vehPosTmp.y += 1.4;
@@ -4031,7 +4321,7 @@ export class BattleRoyaleEngine {
         v.y = _vehPosTmp.y;
         v.z = _vehPosTmp.z;
 
-        // Soft island airspace perimeter turnback
+        // Soft airspace perimeter turnback
         const distFromCenter = Math.hypot(v.x, v.z);
         if (distFromCenter > 745) {
           const s = 745 / distFromCenter;
@@ -4040,40 +4330,56 @@ export class BattleRoyaleEngine {
           v.yaw += Math.PI * 0.35 * dt;
         }
 
-        const rawTerrainY = getTerrainHeight(v.x, v.z);
-        const walkableY = getWalkableGroundY(v.x, v.z, v.y + 0.8, this.world.floorSlabs);
-        const minTerrainY = Math.max(0.8, walkableY);
-        if (v.y <= minTerrainY) {
-          if (walkableY <= 0.7 && rawTerrainY <= 0.7) {
-            // Water impact damage & bounce
-            v.y = 1.35;
-            v.pitch = 0.18;
-            v.speed = Math.max(16, v.speed * 0.65);
-            this.spawnImpactParticles(v.x, 1.1, v.z, 0x38bdf8, 8);
-            this.damageVehicle(v, 75, -1, 'Crash marin');
-            if (v.destroyed) return;
-          } else if (v.pitch < -0.24 && v.speed > 26) {
-            // Hard nose-dive crash
-            const crashDmg = Math.round(v.speed * 3.0);
-            v.y = minTerrainY + 0.55;
-            v.pitch = 0.16;
-            v.speed *= 0.55;
-            this.spawnImpactParticles(v.x, v.y + 0.8, v.z, 0xf97316, 10);
-            this.damageVehicle(v, crashDmg, -1, 'Crash');
-            if (v.destroyed) return;
-          } else if (v.pitch < 0.1 && v.speed < 38) {
-            // Smooth runway/ground landing
-            v.airborne = false;
-            v.y = minTerrainY;
-            v.pitch = 0;
-            v.roll *= 0.3;
-          } else {
-            // Pull up safely over terrain slopes
-            v.y = minTerrainY + 0.45;
-            v.pitch = Math.max(0.14, v.pitch + 0.25);
+        if (airOnly) {
+          // Pure sky floor: cushion smoothly above the lower cloud sea (no invisible ground or ocean)
+          if (v.y < 14) {
+            v.y = Math.max(10, v.y);
+            if (v.pitch < 0.08) {
+              v.pitch = THREE.MathUtils.damp(v.pitch, 0.14, 5, dt);
+            }
+          }
+        } else {
+          const rawTerrainY = getTerrainHeight(v.x, v.z);
+          const walkableY = getWalkableGroundY(v.x, v.z, v.y + 0.8, this.world.floorSlabs);
+          const minTerrainY = Math.max(0.8, walkableY);
+          if (v.y <= minTerrainY) {
+            if (walkableY <= 0.7 && rawTerrainY <= 0.7) {
+              // Water impact damage & bounce
+              v.y = 1.35;
+              v.pitch = 0.18;
+              v.speed = Math.max(16, v.speed * 0.65);
+              this.spawnImpactParticles(v.x, 1.1, v.z, 0x38bdf8, 8);
+              this.damageVehicle(v, 75, -1, 'Crash marin');
+              if (v.destroyed) return;
+            } else if (v.pitch < -0.24 && v.speed > 26) {
+              // Hard nose-dive crash
+              const crashDmg = Math.round(v.speed * 3.0);
+              v.y = minTerrainY + 0.55;
+              v.pitch = 0.16;
+              v.speed *= 0.55;
+              this.spawnImpactParticles(v.x, v.y + 0.8, v.z, 0xf97316, 10);
+              this.damageVehicle(v, crashDmg, -1, 'Crash');
+              if (v.destroyed) return;
+            } else if (v.pitch < 0.1 && v.speed < 38) {
+              // Smooth runway/ground landing
+              v.airborne = false;
+              v.y = minTerrainY;
+              v.pitch = 0;
+              v.roll *= 0.3;
+            } else {
+              // Pull up safely over terrain slopes
+              v.y = minTerrainY + 0.45;
+              v.pitch = Math.max(0.14, v.pitch + 0.25);
+            }
           }
         }
-        v.roll = THREE.MathUtils.damp(v.roll, -steerInput * 0.52, 5.5, dt);
+        const combinedSteer = airOnly
+          ? THREE.MathUtils.clamp(steerInput + this.airMouseTurnAccum, -1, 1)
+          : steerInput;
+        v.roll = THREE.MathUtils.damp(v.roll, -combinedSteer * 0.52, 5.5, dt);
+        if (airOnly) {
+          this.airMouseTurnAccum = THREE.MathUtils.damp(this.airMouseTurnAccum, 0, 7.5, dt);
+        }
       } else {
         // Taxiing on runway / ground
         const prevSpeed = v.speed;
@@ -4255,29 +4561,36 @@ export class BattleRoyaleEngine {
     this.playerPos.set(v.x, v.y + 0.5, v.z);
     this.playerBodyYaw = v.yaw;
 
-    if (
+    const isAirCockpit = this.gameMode === 'air_combat' && v.kind === 'airplane';
+    if (isAirCockpit) {
+      this.updateAirCombatLock(v, dt);
+    } else if (
       (v.kind === 'airplane' || v.kind === 'helicopter') &&
       this.matchAutoAimEnabled
     ) {
       this.applyAutoRecalibration(dt, false);
     }
 
-    // Chase Camera, Boat 8x Mega Scope, or Aircraft Air-to-Ground Optical Sight
+    // Chase Camera, First-Person Fighter Cockpit, Boat 8x Mega Scope, or Aircraft Air-to-Ground Optical Sight
     const isBoatMegaScope = v.kind === 'boat' && this.isAiming;
     const isAirOpticalSight =
-      (v.kind === 'airplane' || v.kind === 'helicopter') && this.isAiming;
+      !isAirCockpit && (v.kind === 'airplane' || v.kind === 'helicopter') && this.isAiming;
     const speedMaxRef = v.kind === 'airplane' ? 52 : v.kind === 'helicopter' ? 38 : 34;
     const speedRatio = Math.min(1, Math.abs(v.speed) / speedMaxRef);
-    const targetFov = isBoatMegaScope
-      ? 13
-      : isAirOpticalSight
-        ? 30
-        : 68 + speedRatio * 10;
+    const targetFov = isAirCockpit
+      ? this.isAiming
+        ? 44
+        : 76 + speedRatio * 7
+      : isBoatMegaScope
+        ? 13
+        : isAirOpticalSight
+          ? 30
+          : 68 + speedRatio * 10;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.damp(
         this.camera.fov,
         targetFov,
-        isBoatMegaScope || isAirOpticalSight ? 14 : 7,
+        isBoatMegaScope || isAirOpticalSight || isAirCockpit ? 14 : 7,
         dt,
       );
       this.camera.updateProjectionMatrix();
@@ -4285,7 +4598,19 @@ export class BattleRoyaleEngine {
 
     const cosPitch = Math.cos(this.camPitch);
     const sinPitch = Math.sin(this.camPitch);
-    if (isBoatMegaScope) {
+    if (isAirCockpit) {
+      v.group.updateMatrixWorld(true);
+      _cockpitEye.set(0, 3.22, 3.65).applyMatrix4(v.visualPivot.matrixWorld);
+      _cockpitLook.set(0, 3.12, 46.0).applyMatrix4(v.visualPivot.matrixWorld);
+      _cockpitUp.set(0, 1, 0).transformDirection(v.visualPivot.matrixWorld).normalize();
+      this.camera.position.copy(_cockpitEye);
+      this.camera.up.copy(_cockpitUp);
+      this.camera.lookAt(_cockpitLook);
+      this.camYaw = v.yaw + Math.PI;
+      this.camPitch = -v.pitch;
+      this.scopeRangeMeters = this.computeLongRangeCameraHit(650);
+    } else if (isBoatMegaScope) {
+      this.camera.up.set(0, 1, 0);
       const sinY = Math.sin(v.yaw);
       const cosY = Math.cos(v.yaw);
       _desiredCamPos.set(v.x + sinY * 1.48, v.y + 2.85, v.z + cosY * 1.48);
@@ -4298,6 +4623,7 @@ export class BattleRoyaleEngine {
       this.camera.lookAt(_lookAtTmp);
       this.scopeRangeMeters = this.computeLongRangeCameraHit(520);
     } else if (isAirOpticalSight) {
+      this.camera.up.set(0, 1, 0);
       const sinY = Math.sin(v.yaw);
       const cosY = Math.cos(v.yaw);
       const fwdDist = v.kind === 'airplane' ? 4.4 : 2.5;
@@ -4312,6 +4638,7 @@ export class BattleRoyaleEngine {
       this.camera.lookAt(_lookAtTmp);
       this.scopeRangeMeters = this.computeLongRangeCameraHit(560);
     } else {
+      this.camera.up.set(0, 1, 0);
       const baseDist =
         v.kind === 'airplane' ? 14.8 : v.kind === 'helicopter' ? 11.8 : v.kind === 'boat' ? 10.2 : 7.2;
       const desiredDist = baseDist + speedRatio * 2.0;
@@ -4325,8 +4652,10 @@ export class BattleRoyaleEngine {
         _pivotPos.y + sinPitch * this.currentCamDist,
         _pivotPos.z + Math.cos(this.camYaw) * cosPitch * this.currentCamDist,
       );
-      const groundUnderCam = getTerrainHeight(_desiredCamPos.x, _desiredCamPos.z) + 0.65;
-      if (_desiredCamPos.y < groundUnderCam) _desiredCamPos.y = groundUnderCam;
+      if (this.gameMode !== 'air_combat') {
+        const groundUnderCam = getTerrainHeight(_desiredCamPos.x, _desiredCamPos.z) + 0.65;
+        if (_desiredCamPos.y < groundUnderCam) _desiredCamPos.y = groundUnderCam;
+      }
 
       this.camera.position.copy(_desiredCamPos);
       _lookAtTmp.set(
@@ -4345,8 +4674,9 @@ export class BattleRoyaleEngine {
 
     const snapX = Math.round(this.playerPos.x);
     const snapZ = Math.round(this.playerPos.z);
-    this.sunLight.position.set(snapX + 60, 95, snapZ + 45);
-    this.sunLight.target.position.set(snapX, 2, snapZ);
+    const snapY = this.gameMode === 'air_combat' ? Math.round(this.playerPos.y) : 2;
+    this.sunLight.position.set(snapX + 60, snapY + 95, snapZ + 45);
+    this.sunLight.target.position.set(snapX, snapY, snapZ);
     this.sunLight.target.updateMatrixWorld();
   }
 
@@ -4371,6 +4701,86 @@ export class BattleRoyaleEngine {
     for (let i = 0; i < v.tailRotorParts.length; i++) {
       v.tailRotorParts[i].rotation.x = v.propSpin * 1.65;
     }
+  }
+
+  private updateAirCombatLock(v: VehicleEntity, dt: number) {
+    if (!this.world || !this.playerAlive || this.phase !== 'playing') {
+      this.airLockTargetUid = null;
+      this.airLockSeconds = 0;
+      this.airLocked = false;
+      this.autoAimLocked = false;
+      return;
+    }
+
+    const cosP = Math.cos(v.pitch);
+    _airPlayerFwd
+      .set(Math.sin(v.yaw) * cosP, Math.sin(v.pitch), Math.cos(v.yaw) * cosP)
+      .normalize();
+
+    const ox = v.x;
+    const oy = v.y + 2.5;
+    const oz = v.z;
+
+    let bestCandidate: VehicleEntity | null = null;
+    let bestScore = Infinity;
+
+    for (let i = 0; i < this.world.vehicles.length; i++) {
+      const cand = this.world.vehicles[i];
+      if (cand === v || cand.destroyed || cand.kind !== 'airplane') continue;
+
+      const dx = cand.x - ox;
+      const dy = cand.y + cand.height * 0.5 - oy;
+      const dz = cand.z - oz;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 10 || dist > 580) continue;
+
+      const inv = 1 / dist;
+      const nx = dx * inv;
+      const ny = dy * inv;
+      const nz = dz * inv;
+      const dot = nx * _airPlayerFwd.x + ny * _airPlayerFwd.y + nz * _airPlayerFwd.z;
+      // Must stay within forward cockpit HUD line of sight
+      if (dot < 0.90) continue;
+
+      const envHit = raycastEnvironment(
+        ox,
+        oy,
+        oz,
+        nx,
+        ny,
+        nz,
+        dist,
+        this.world.boxColliders,
+        this.world.cylinderColliders,
+        false,
+      );
+      if (envHit < dist - 2.0) continue;
+
+      const keepBias = cand.uid === this.airLockTargetUid ? -18 : 0;
+      const score = (1 - dot) * 420 + dist * 0.08 + keepBias;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCandidate = cand;
+      }
+    }
+
+    if (bestCandidate) {
+      if (bestCandidate.uid === this.airLockTargetUid) {
+        this.airLockSeconds = Math.min(AIR_LOCK_REQUIRED_SEC, this.airLockSeconds + dt);
+      } else {
+        this.airLockTargetUid = bestCandidate.uid;
+        this.airLockSeconds = dt;
+        this.airLocked = false;
+      }
+      this.airLocked = this.airLockSeconds >= AIR_LOCK_REQUIRED_SEC - 0.001;
+    } else {
+      this.airLockSeconds = Math.max(0, this.airLockSeconds - dt * 1.35);
+      if (this.airLockSeconds <= 0) {
+        this.airLockTargetUid = null;
+      }
+      this.airLocked = false;
+    }
+    this.autoAimLocked = this.airLocked;
   }
 
   private updateIdleVehicles(dt: number) {
@@ -4650,6 +5060,7 @@ export class BattleRoyaleEngine {
         updateBots({
           dt,
           elapsed: this.elapsed,
+          gameMode: this.gameMode,
           playerAlive: this.playerAlive && this.dropState === 'ground',
           playerPos: this.playerPos,
           cameraPos: this.camera.position,
@@ -4691,6 +5102,7 @@ export class BattleRoyaleEngine {
             const ox = veh.x + dirX * inv * 3.2;
             const oy = veh.y + (veh.kind === 'boat' ? 1.8 : 0.8);
             const oz = veh.z + dirZ * inv * 3.2;
+            const isAirDogfight = this.gameMode === 'air_combat' && veh.kind === 'airplane';
 
             this.spawnProjectile(
               ox,
@@ -4699,14 +5111,18 @@ export class BattleRoyaleEngine {
               dirX * inv,
               dirY * inv,
               dirZ * inv,
-              veh.kind === 'boat' ? 350 : 280,
-              270,
-              veh.kind === 'boat' ? 22 : 16,
+              veh.kind === 'boat' ? 350 : isAirDogfight ? 360 : 280,
+              isAirDogfight ? 380 : 270,
+              veh.kind === 'boat' ? 22 : isAirDogfight ? 14 : 16,
               bot.id,
               bot.name,
               veh.kind === 'boat' ? 'bolt_carbine' : 'cyclone_ar',
               false,
-              veh.kind === 'boat' ? 'Canon 20mm Naval' : 'Canons 20mm',
+              veh.kind === 'boat'
+                ? 'Canon 20mm Naval'
+                : isAirDogfight
+                  ? 'Canons Laser'
+                  : 'Canons 20mm',
             );
             const distP = Math.hypot(ox - this.playerPos.x, oz - this.playerPos.z);
             if (distP < 110) {
@@ -4786,13 +5202,17 @@ export class BattleRoyaleEngine {
         this.playerPos.x - this.storm.currentCenterX,
         this.playerPos.z - this.storm.currentCenterZ,
       ) > this.storm.currentRadius;
-    const groundAlt = Math.max(
-      0,
-      Math.round(this.playerPos.y - getTerrainHeight(this.playerPos.x, this.playerPos.z)),
-    );
+    const groundAlt =
+      this.gameMode === 'air_combat'
+        ? Math.max(0, Math.round(this.playerPos.y))
+        : Math.max(
+            0,
+            Math.round(this.playerPos.y - getTerrainHeight(this.playerPos.x, this.playerPos.z)),
+          );
 
     this.onHudUpdate({
       phase: this.phase,
+      gameMode: this.gameMode,
       hp: Math.ceil(this.playerHp),
       maxHp: 100,
       shield: Math.ceil(this.playerShield),
@@ -4822,11 +5242,14 @@ export class BattleRoyaleEngine {
       damageFlash: this.damageFlash,
       damageDirectionAngle: this.damageDirectionAngle,
       interactionPrompt:
-        this.phase === 'playing' && this.dropState === 'ground'
+        this.phase === 'playing' && this.dropState === 'ground' && this.gameMode !== 'air_combat'
           ? this.getNearbyInteractionPrompt()
           : null,
       killFeed: [...this.killFeed],
-      poiName: getNearestPOIName(this.playerPos.x, this.playerPos.z),
+      poiName:
+        this.gameMode === 'air_combat'
+          ? 'Ciel · Îlots Flottants'
+          : getNearestPOIName(this.playerPos.x, this.playerPos.z),
       botCount: this.botCount,
       dropState: this.dropState,
       altitude: groundAlt,
@@ -4853,20 +5276,87 @@ export class BattleRoyaleEngine {
       vehicleHasWeapons: Boolean(this.activeVehicle?.hasWeapons),
       vehicleHasRockets: Boolean(this.activeVehicle?.hasRockets),
       vehicleRocketReadyRatio: this.activeVehicle
-        ? Math.max(0, Math.min(1, 1 - this.activeVehicle.rocketCooldown / 2.6))
+        ? Math.max(
+            0,
+            Math.min(
+              1,
+              1 -
+                this.activeVehicle.rocketCooldown /
+                  (this.gameMode === 'air_combat' ? AIR_HOMING_COOLDOWN_SEC : 2.6),
+            ),
+          )
         : 0,
       vehicleEngineOff: Boolean(this.activeVehicle?.engineOff),
       scopeRangeMeters: this.scopeRangeMeters,
       isRefueling: this.isRefueling,
       gasStationName: this.nearbyGasStationName,
       characterSkin: this.characterSkin,
+      airCockpit: this.buildAirCockpitHudState(),
       lastMatchResult: this.lastMatchResult,
       stats: this.finalStats,
     });
   }
 
+  private buildAirCockpitHudState(): AirCockpitHudState | null {
+    if (
+      this.gameMode !== 'air_combat' ||
+      this.phase !== 'playing' ||
+      !this.activeVehicle ||
+      this.activeVehicle.kind !== 'airplane' ||
+      !this.world
+    ) {
+      return null;
+    }
+
+    this.camera.updateMatrixWorld();
+    const targets: AirCockpitTargetBlip[] = [];
+    for (let i = 0; i < this.world.vehicles.length; i++) {
+      const veh = this.world.vehicles[i];
+      if (veh === this.activeVehicle || veh.destroyed || veh.kind !== 'airplane') continue;
+      const dist = Math.hypot(
+        veh.x - this.activeVehicle.x,
+        veh.y - this.activeVehicle.y,
+        veh.z - this.activeVehicle.z,
+      );
+      if (dist > 780) continue;
+
+      _projTmp.set(veh.x, veh.y + 1.4, veh.z).project(this.camera);
+      if (_projTmp.z < -1 || _projTmp.z > 1) continue;
+      const sx = (_projTmp.x + 1) * 0.5;
+      const sy = (1 - _projTmp.y) * 0.5;
+      if (sx < 0.04 || sx > 0.96 || sy < 0.06 || sy > 0.94) continue;
+
+      targets.push({
+        uid: veh.uid,
+        screenX: sx,
+        screenY: sy,
+        distMeters: Math.round(dist),
+        isLockTarget: veh.uid === this.airLockTargetUid,
+        hpRatio: veh.maxHp > 0 ? Math.max(0, Math.min(1, veh.hp / veh.maxHp)) : 0,
+      });
+    }
+
+    if (targets.length > 10) {
+      targets.sort((a, b) => a.distMeters - b.distMeters);
+      targets.length = 10;
+    }
+
+    return {
+      rollRad: this.activeVehicle.roll,
+      pitchRad: this.activeVehicle.pitch,
+      lockTargetUid: this.airLockTargetUid,
+      lockSeconds: this.airLockSeconds,
+      lockRequiredSeconds: AIR_LOCK_REQUIRED_SEC,
+      isLocked: this.airLocked,
+      missileCooldownSec: Math.max(0, this.activeVehicle.rocketCooldown),
+      missileMaxCooldownSec: AIR_HOMING_COOLDOWN_SEC,
+      targets,
+    };
+  }
+
   private applyAutoRecalibration(dt: number, snapOnFire: boolean) {
     if (
+      this.gameMode === 'air_combat' ||
       !this.matchAutoAimEnabled ||
       this.dropState !== 'ground' ||
       !this.playerAlive ||
@@ -4944,6 +5434,7 @@ export class BattleRoyaleEngine {
         dist,
         this.world.boxColliders,
         this.world.cylinderColliders,
+        true,
       );
       if (envHit < dist - 0.85) continue;
 

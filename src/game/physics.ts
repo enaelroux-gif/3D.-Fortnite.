@@ -204,6 +204,7 @@ export function raycastEnvironment(
   maxDist: number,
   boxColliders: BoxCollider[],
   cylinderColliders: CylinderCollider[],
+  includeTerrain = true,
 ): number {
   let closest = maxDist;
 
@@ -221,26 +222,28 @@ export function raycastEnvironment(
     if (t >= 0 && t < closest) closest = t;
   }
 
-  // Terrain raymarch up to closest hit
-  const step = 3.0;
-  for (let t = step; t < closest; t += step) {
-    const rx = ox + dx * t;
-    const ry = oy + dy * t;
-    const rz = oz + dz * t;
-    const th = getTerrainHeight(rx, rz);
-    if (ry <= th) {
-      // Refine binary search 3 iterations
-      let lo = t - step;
-      let hi = t;
-      for (let k = 0; k < 3; k++) {
-        const mid = (lo + hi) * 0.5;
-        const my = oy + dy * mid;
-        const mth = getTerrainHeight(ox + dx * mid, oz + dz * mid);
-        if (my <= mth) hi = mid;
-        else lo = mid;
+  if (includeTerrain) {
+    // Terrain raymarch up to closest hit
+    const step = 3.0;
+    for (let t = step; t < closest; t += step) {
+      const rx = ox + dx * t;
+      const ry = oy + dy * t;
+      const rz = oz + dz * t;
+      const th = getTerrainHeight(rx, rz);
+      if (ry <= th) {
+        // Refine binary search 3 iterations
+        let lo = t - step;
+        let hi = t;
+        for (let k = 0; k < 3; k++) {
+          const mid = (lo + hi) * 0.5;
+          const my = oy + dy * mid;
+          const mth = getTerrainHeight(ox + dx * mid, oz + dz * mid);
+          if (my <= mth) hi = mid;
+          else lo = mid;
+        }
+        closest = Math.min(closest, hi);
+        break;
       }
-      closest = Math.min(closest, hi);
-      break;
     }
   }
 
@@ -256,6 +259,7 @@ export function hasLineOfSight(
   bz: number,
   boxColliders: BoxCollider[],
   cylinderColliders: CylinderCollider[],
+  includeTerrain = true,
 ): boolean {
   const vx = bx - ax;
   const vy = by - ay;
@@ -273,6 +277,7 @@ export function hasLineOfSight(
     dist,
     boxColliders,
     cylinderColliders,
+    includeTerrain,
   );
   return hitDist >= dist - 0.35;
 }

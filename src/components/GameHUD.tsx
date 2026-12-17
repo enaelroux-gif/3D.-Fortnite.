@@ -31,10 +31,16 @@ export function GameHUD({
   const activeSpec = activeSlot ? WEAPON_SPECS[activeSlot.id] : null;
   const isSniperScope = hud.isAiming && hud.activeWeaponId === 'bolt_carbine' && !hud.activeVehicleKind;
   const isBoatMegaScope = hud.isAiming && hud.activeVehicleKind === 'boat';
+  const isAirCockpit =
+    hud.gameMode === 'air_combat' &&
+    hud.activeVehicleKind === 'airplane' &&
+    Boolean(hud.airCockpit);
   const isAirOpticalSight =
+    !isAirCockpit &&
     hud.isAiming &&
     (hud.activeVehicleKind === 'airplane' || hud.activeVehicleKind === 'helicopter');
-  const hideStandardReticle = isSniperScope || isBoatMegaScope || isAirOpticalSight;
+  const hideStandardReticle =
+    isSniperScope || isBoatMegaScope || isAirOpticalSight || isAirCockpit;
   const hpColor =
     hud.hp > 50 ? 'bg-emerald-500' : hud.hp > 25 ? 'bg-amber-500' : 'bg-rose-500';
 
@@ -69,6 +75,7 @@ export function GameHUD({
             storm={hud.storm}
             dropState={hud.dropState}
             busLine={hud.busLine}
+            gameMode={hud.gameMode}
           />
           <div className="rounded-lg border border-white/15 bg-slate-950/85 px-3 py-2 text-xs">
             <div className="flex items-center justify-between gap-3 text-slate-200 font-medium">
@@ -77,6 +84,15 @@ export function GameHUD({
                 {hud.storm.isShrinking ? 'Rétrécit' : `Zone ${hud.storm.phase}`} · {formatTimer(hud.storm.phaseTimer)}
               </span>
             </div>
+            {hud.gameMode === 'air_combat' && (
+              <div className="mt-1 flex items-center justify-between gap-3 border-t border-white/10 pt-1 text-[11px] text-sky-300 font-semibold">
+                <span className="flex items-center gap-1">
+                  <Plane className="h-3 w-3" />
+                  Avions uniquement
+                </span>
+                <span>Duel aérien</span>
+              </div>
+            )}
             {hud.autoAimAllowed && (
               <div className="mt-1 flex items-center justify-between gap-3 border-t border-white/10 pt-1 text-[11px]">
                 <span className="text-slate-400">Recalibrage [I]</span>
@@ -300,11 +316,11 @@ export function GameHUD({
               />
             ))}
             <div className="absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded border border-amber-400/45 bg-slate-950/85 px-3 py-0.5 font-mono-num text-[11px] font-bold tracking-wider text-amber-300">
-              VISEUR AIR-SOL · CANONS 20MM · ALT {hud.altitude} m
+              {hud.gameMode === 'air_combat' ? 'VISEUR AÉRIEN' : 'VISEUR AIR-SOL'} · CANONS 20MM · ALT {hud.altitude} m
             </div>
             <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded border border-amber-400/45 bg-slate-950/90 px-3 py-1 font-mono-num text-[11px] font-semibold tracking-wider text-sky-200">
               <span>
-                SOL / CIBLE : {hud.scopeRangeMeters !== null ? `${hud.scopeRangeMeters} m` : '--- m'}
+                {hud.gameMode === 'air_combat' ? 'CIBLE' : 'SOL / CIBLE'} : {hud.scopeRangeMeters !== null ? `${hud.scopeRangeMeters} m` : '--- m'}
               </span>
               <span className="text-slate-500">·</span>
               <span className="text-amber-300">
@@ -314,6 +330,232 @@ export function GameHUD({
           </div>
         </div>
       )}
+
+      {/* FIGHTER COCKPIT & GREEN HUD VISOR (AIR COMBAT ONLY) */}
+      {hud.dropState === 'ground' && isAirCockpit && hud.airCockpit && (() => {
+        const cockpit = hud.airCockpit;
+        const rollDeg = -(cockpit.rollRad * 180) / Math.PI;
+        const pitchOffsetPx = Math.max(-72, Math.min(72, cockpit.pitchRad * 125));
+        const lockPct = Math.max(
+          0,
+          Math.min(100, (cockpit.lockSeconds / cockpit.lockRequiredSeconds) * 100),
+        );
+        const missileReady = cockpit.missileCooldownSec <= 0.05;
+
+        return (
+          <div className="pointer-events-none fixed inset-0 overflow-hidden">
+            {/* Subtle cockpit canopy frame & peripheral edge shadow */}
+            <div
+              className="fixed inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, transparent 58%, rgba(2, 10, 18, 0.42) 100%)',
+              }}
+            />
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="fixed inset-0 h-full w-full opacity-75"
+              aria-hidden="true"
+            >
+              {/* Canopy arch & corner struts */}
+              <path
+                d="M 0 18 L 15 3 C 36 -1, 64 -1, 85 3 L 100 18"
+                fill="none"
+                stroke="#0f172a"
+                strokeWidth="1.6"
+              />
+              <path
+                d="M 0 18 L 15 3 C 36 -1, 64 -1, 85 3 L 100 18"
+                fill="none"
+                stroke="#1e293b"
+                strokeWidth="0.45"
+              />
+              <line x1="0" y1="86" x2="17" y2="100" stroke="#0f172a" strokeWidth="2.2" />
+              <line x1="100" y1="86" x2="83" y2="100" stroke="#0f172a" strokeWidth="2.2" />
+              <line x1="0" y1="18" x2="10" y2="42" stroke="#0f172a" strokeWidth="1.1" />
+              <line x1="100" y1="18" x2="90" y2="42" stroke="#0f172a" strokeWidth="1.1" />
+            </svg>
+
+            {/* 3D Projected Enemy Aircraft Target Brackets */}
+            {cockpit.targets.map((tgt) => {
+              const highlight = tgt.isLockTarget;
+              const lockedHere = highlight && cockpit.isLocked;
+              return (
+                <div
+                  key={tgt.uid}
+                  className="fixed -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    left: `${tgt.screenX * 100}%`,
+                    top: `${tgt.screenY * 100}%`,
+                  }}
+                >
+                  <div
+                    className={`relative flex h-9 w-9 items-center justify-center ${
+                      lockedHere
+                        ? 'scale-110'
+                        : highlight
+                          ? 'scale-105'
+                          : 'opacity-90'
+                    }`}
+                  >
+                    <div
+                      className={`absolute left-0 top-0 h-2.5 w-2.5 border-l-2 border-t-2 ${
+                        lockedHere
+                          ? 'border-lime-300'
+                          : highlight
+                            ? 'border-emerald-300'
+                            : 'border-emerald-400/80'
+                      }`}
+                    />
+                    <div
+                      className={`absolute right-0 top-0 h-2.5 w-2.5 border-r-2 border-t-2 ${
+                        lockedHere
+                          ? 'border-lime-300'
+                          : highlight
+                            ? 'border-emerald-300'
+                            : 'border-emerald-400/80'
+                      }`}
+                    />
+                    <div
+                      className={`absolute bottom-0 left-0 h-2.5 w-2.5 border-b-2 border-l-2 ${
+                        lockedHere
+                          ? 'border-lime-300'
+                          : highlight
+                            ? 'border-emerald-300'
+                            : 'border-emerald-400/80'
+                      }`}
+                    />
+                    <div
+                      className={`absolute bottom-0 right-0 h-2.5 w-2.5 border-b-2 border-r-2 ${
+                        lockedHere
+                          ? 'border-lime-300'
+                          : highlight
+                            ? 'border-emerald-300'
+                            : 'border-emerald-400/80'
+                      }`}
+                    />
+                    {lockedHere && (
+                      <div className="h-2.5 w-2.5 rotate-45 border border-lime-300 bg-lime-400/30" />
+                    )}
+                  </div>
+                  <div className="mt-0.5 flex flex-col items-center gap-0.5">
+                    <div className="h-0.5 w-8 overflow-hidden bg-emerald-950/90">
+                      <div
+                        className="h-full bg-emerald-400"
+                        style={{ width: `${Math.round(tgt.hpRatio * 100)}%` }}
+                      />
+                    </div>
+                    <span
+                      className={`whitespace-nowrap rounded bg-slate-950/75 px-1 font-mono-num text-[9px] font-bold ${
+                        lockedHere
+                          ? 'text-lime-300'
+                          : highlight
+                            ? 'text-emerald-200'
+                            : 'text-emerald-400'
+                      }`}
+                    >
+                      {tgt.distMeters}m
+                      {lockedHere
+                        ? ' · VERROUILLÉ'
+                        : highlight && cockpit.lockSeconds > 0.2
+                          ? ` · ${cockpit.lockSeconds.toFixed(1)}s`
+                          : ''}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Green Holographic HUD Glass & Center Gun Sight */}
+            <div className="fixed inset-0 flex items-center justify-center">
+              <div className="relative flex h-[54vmin] w-[54vmin] max-h-[480px] max-w-[480px] items-center justify-center">
+                {/* Green HUD top & side framing brackets */}
+                <div className="absolute left-3 top-3 h-5 w-5 border-l-2 border-t-2 border-emerald-400/60" />
+                <div className="absolute right-3 top-3 h-5 w-5 border-r-2 border-t-2 border-emerald-400/60" />
+                <div className="absolute bottom-3 left-3 h-5 w-5 border-b-2 border-l-2 border-emerald-400/60" />
+                <div className="absolute bottom-3 right-3 h-5 w-5 border-b-2 border-r-2 border-emerald-400/60" />
+
+                {/* Top telemetry strip */}
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-emerald-400/40 bg-slate-950/65 px-2.5 py-0.5 font-mono-num text-[10px] font-bold tracking-wider text-emerald-300">
+                  COCKPIT · TIR AVANT · ALT {hud.altitude}M · {hud.vehicleSpeedKmh} KM/H
+                  {hud.isAiming ? ' · ZOOM [O]' : ''}
+                </div>
+
+                {/* Artificial Horizon & Pitch Ladder */}
+                <div className="absolute inset-8 overflow-hidden">
+                  <div
+                    className="absolute inset-0 flex items-center justify-center"
+                    style={{
+                      transform: `rotate(${rollDeg.toFixed(2)}deg) translateY(${pitchOffsetPx.toFixed(1)}px)`,
+                    }}
+                  >
+                    {/* Upper pitch bar +15° */}
+                    <div className="absolute -translate-y-12 flex items-center gap-10">
+                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/60" />
+                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/60" />
+                    </div>
+                    {/* Horizon line */}
+                    <div className="flex items-center gap-14">
+                      <div className="h-0.5 w-16 bg-emerald-400/70" />
+                      <div className="h-0.5 w-16 bg-emerald-400/70" />
+                    </div>
+                    {/* Lower pitch bar -15° */}
+                    <div className="absolute translate-y-12 flex items-center gap-10">
+                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/60" />
+                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/60" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Center Green Forward Gun Reticle */}
+                <div className="relative flex items-center justify-center">
+                  <div
+                    className={`h-14 w-14 rounded-full border-2 ${
+                      cockpit.isLocked
+                        ? 'border-lime-300'
+                        : 'border-emerald-400/85'
+                    }`}
+                  />
+                  <div className="absolute left-1/2 -top-4 h-3 w-0.5 -translate-x-1/2 bg-emerald-400" />
+                  <div className="absolute left-1/2 top-[110%] h-3 w-0.5 -translate-x-1/2 bg-emerald-400" />
+                  <div className="absolute top-1/2 -left-4 h-0.5 w-3 -translate-y-1/2 bg-emerald-400" />
+                  <div className="absolute top-1/2 left-[110%] h-0.5 w-3 -translate-y-1/2 bg-emerald-400" />
+                  <div
+                    className={`absolute h-2 w-2 rounded-full ${
+                      cockpit.isLocked ? 'bg-lime-300' : 'bg-emerald-400'
+                    }`}
+                  />
+                </div>
+
+                {/* Lock-On 15s & Homing Weapon 10s Status Bar */}
+                <div className="absolute bottom-2 left-1/2 flex w-64 -translate-x-1/2 flex-col items-center gap-1 rounded border border-emerald-400/45 bg-slate-950/80 px-3 py-1.5">
+                  <div className="flex w-full items-center justify-between font-mono-num text-[10px] font-bold">
+                    <span className={cockpit.isLocked ? 'text-lime-300' : 'text-emerald-300'}>
+                      {cockpit.isLocked
+                        ? 'VERROUILLÉ · AUTOGUIDÉ PRÊT'
+                        : cockpit.lockSeconds > 0.05
+                          ? `VISÉE ${cockpit.lockSeconds.toFixed(1)}s / 15s`
+                          : 'ALIGNER AVION 15s POUR AUTOGUIDAGE'}
+                    </span>
+                    <span className={missileReady ? 'text-emerald-300' : 'text-amber-300'}>
+                      {missileReady ? 'PRÊT' : `${cockpit.missileCooldownSec.toFixed(1)}s`}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-emerald-950">
+                    <div
+                      className={`h-full transition-all duration-75 ${
+                        cockpit.isLocked ? 'bg-lime-300' : 'bg-emerald-400'
+                      }`}
+                      style={{ width: `${lockPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* AIRBORNE / BATTLE BUS BANNER */}
       {hud.dropState !== 'ground' && (
@@ -471,7 +713,7 @@ export function GameHUD({
                           isEmptyFuel || isLowFuel ? 'text-rose-400' : 'text-sky-200'
                         }`}
                       >
-                        {vFuel}%
+                        {Math.round(fPct)}%
                       </span>
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-md bg-slate-800">
@@ -496,7 +738,39 @@ export function GameHUD({
 
               {hud.vehicleHasWeapons && (
                 <div className="flex w-full items-center justify-between gap-3 rounded-md border border-white/10 bg-slate-900/75 px-3 py-1.5 text-[11px]">
-                  {hud.vehicleHasRockets ? (
+                  {isAirCockpit && hud.airCockpit ? (
+                    <>
+                      <span className="font-medium text-emerald-300">
+                        Canons Laser <span className="text-slate-400">[Clic G]</span>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={
+                            hud.airCockpit.isLocked && rocketReady
+                              ? 'font-semibold text-lime-300'
+                              : rocketReady
+                                ? 'font-semibold text-emerald-300'
+                                : 'text-slate-400'
+                          }
+                        >
+                          {hud.airCockpit.isLocked ? 'Autoguidé [Clic D]' : 'Laser 10s [Clic D]'}{' '}
+                          <span className="font-mono-num text-[10px]">
+                            {rocketReady
+                              ? '· Prêt'
+                              : `· ${hud.airCockpit.missileCooldownSec.toFixed(1)}s`}
+                          </span>
+                        </span>
+                        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className={`h-full transition-all duration-75 ${
+                              rocketReady ? 'bg-emerald-400' : 'bg-slate-500'
+                            }`}
+                            style={{ width: `${Math.round(hud.vehicleRocketReadyRatio * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    </>
+                  ) : hud.vehicleHasRockets ? (
                     <>
                       <span className="font-medium text-amber-300">
                         Canons 20mm <span className="text-slate-400">[Clic G]</span>
@@ -563,7 +837,9 @@ export function GameHUD({
 
               <div className="text-[11px] text-slate-300">
                 {hud.activeVehicleKind === 'airplane'
-                  ? 'Z/S Accélérer/Freiner · Q/D Virage · Espace Monter · C Descendre · M Moteur · O Viseur Air-Sol · Clic G/D Armes · E Quitter'
+                  ? hud.gameMode === 'air_combat'
+                    ? 'Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude · Clic G Lasers · Clic D Autoguidé (15s visée)'
+                    : 'Z/S Accélérer/Freiner · Q/D Virage · Espace Monter · C Descendre · M Moteur · O Viseur Air-Sol · Clic G/D Armes · E Quitter'
                   : hud.activeVehicleKind === 'helicopter'
                     ? 'Z/S Avancer/Reculer · Q/D Pivoter · Espace Monter · C Descendre · O Viseur Air-Sol · Clic G/D Armes · E Quitter'
                     : hud.activeVehicleKind === 'boat'
@@ -649,7 +925,7 @@ export function GameHUD({
               !hideStandardReticle && (
                 <div className="absolute -bottom-9 whitespace-nowrap rounded border border-amber-400/35 bg-slate-950/80 px-2 py-0.5 font-mono-num text-[10px] font-semibold tracking-wide text-amber-300">
                   {hud.scopeRangeMeters !== null ? `${hud.scopeRangeMeters} m · ` : ''}
-                  [O] VISEUR AIR-SOL
+                  {hud.gameMode === 'air_combat' ? '[O] VISEUR AÉRIEN' : '[O] VISEUR AIR-SOL'}
                 </div>
               )}
 
@@ -764,7 +1040,7 @@ export function GameHUD({
 
         {/* Bottom-Right: Weapon Slots & Controls */}
         <div className="flex flex-col items-end gap-2">
-          {activeSlot && activeSpec && (
+          {hud.gameMode !== 'air_combat' && activeSlot && activeSpec && (
             <div className="flex items-baseline gap-2.5 rounded-lg border border-white/15 bg-slate-950/85 px-3.5 py-2">
               <span className="text-xs font-medium text-slate-300">
                 {activeSpec.name}
@@ -784,50 +1060,54 @@ export function GameHUD({
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            {[0, 1, 2].map((idx) => {
-              const slot = hud.inventory[idx];
-              const isSelected = hud.activeSlot === idx;
-              const spec = slot ? WEAPON_SPECS[slot.id] : null;
-              const rColor = slot ? RARITY_COLORS[slot.rarity] : '#334155';
+          {hud.gameMode !== 'air_combat' && (
+            <div className="flex items-center gap-2">
+              {[0, 1, 2].map((idx) => {
+                const slot = hud.inventory[idx];
+                const isSelected = hud.activeSlot === idx;
+                const spec = slot ? WEAPON_SPECS[slot.id] : null;
+                const rColor = slot ? RARITY_COLORS[slot.rarity] : '#334155';
 
-              return (
-                <div
-                  key={idx}
-                  className={`flex h-16 w-28 flex-col justify-between rounded-lg border px-2.5 py-2 transition-colors ${
-                    isSelected
-                      ? 'border-amber-400 bg-slate-900/95'
-                      : 'border-white/15 bg-slate-950/85 opacity-80'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-mono-num font-bold text-slate-400">{idx + 1}</span>
-                    {slot && (
-                      <span
-                        className="h-1.5 w-6 rounded-full"
-                        style={{ backgroundColor: rColor }}
-                      />
+                return (
+                  <div
+                    key={idx}
+                    className={`flex h-16 w-28 flex-col justify-between rounded-lg border px-2.5 py-2 transition-colors ${
+                      isSelected
+                        ? 'border-amber-400 bg-slate-900/95'
+                        : 'border-white/15 bg-slate-950/85 opacity-80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-mono-num font-bold text-slate-400">{idx + 1}</span>
+                      {slot && (
+                        <span
+                          className="h-1.5 w-6 rounded-full"
+                          style={{ backgroundColor: rColor }}
+                        />
+                      )}
+                    </div>
+                    {slot && spec ? (
+                      <div className="flex items-baseline justify-between gap-1">
+                        <span className="truncate text-xs font-semibold text-white">
+                          {spec.shortName}
+                        </span>
+                        <span className="font-mono-num text-xs font-bold text-amber-300">
+                          {slot.ammo}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-500">Vide</span>
                     )}
                   </div>
-                  {slot && spec ? (
-                    <div className="flex items-baseline justify-between gap-1">
-                      <span className="truncate text-xs font-semibold text-white">
-                        {spec.shortName}
-                      </span>
-                      <span className="font-mono-num text-xs font-bold text-amber-300">
-                        {slot.ammo}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-[11px] text-slate-500">Vide</span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
 
           <div className="text-[11px] text-slate-300/90 bg-slate-950/75 px-3 py-1 rounded border border-white/10">
-            ZQSD / WASD déplacer · Espace sauter / bus / planeur · C accroupir · Shift / U sprinter · O / Clic D viseur ·{hud.autoAimAllowed ? ' I recalibrage ·' : ''} Clic G tirer · E coffre / objet / véhicule · R recharger
+            {hud.gameMode === 'air_combat'
+              ? 'Cockpit · Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude · M Moteur · O Zoom · Clic G Lasers · Clic D Autoguidé (10s / 15s visée)'
+              : `ZQSD / WASD déplacer · Espace sauter / bus / planeur · C accroupir · Shift / U sprinter · O / Clic D viseur ·${hud.autoAimAllowed ? ' I recalibrage ·' : ''} Clic G tirer · E coffre / objet / véhicule · R recharger`}
           </div>
         </div>
       </div>

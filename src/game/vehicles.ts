@@ -827,6 +827,7 @@ export function createAirplaneEntity(
   yaw: number,
   variant: AirplaneVariant,
   perVehicleMaterials: THREE.Material[],
+  castShadows = true,
 ): VehicleEntity {
   const assets = getVehicleAssets();
   const group = new THREE.Group();
@@ -858,8 +859,8 @@ export function createAirplaneEntity(
   // 1. Sleek tapered fuselage
   const fuselage = new THREE.Mesh(assets.fuselageGeo, fuselageMat);
   fuselage.position.y = 1.88;
-  fuselage.castShadow = true;
-  fuselage.receiveShadow = true;
+  fuselage.castShadow = castShadows;
+  fuselage.receiveShadow = castShadows;
   visualPivot.add(fuselage);
 
   // 2. Sculpted cockpit windshield canopy
@@ -871,16 +872,16 @@ export function createAirplaneEntity(
   const portWing = new THREE.Mesh(assets.wingHalfGeo, fuselageMat);
   portWing.position.set(0.65, 1.52, 0);
   portWing.rotation.z = 0.045;
-  portWing.castShadow = true;
-  portWing.receiveShadow = true;
+  portWing.castShadow = castShadows;
+  portWing.receiveShadow = castShadows;
   visualPivot.add(portWing);
 
   const starWing = new THREE.Mesh(assets.wingHalfGeo, fuselageMat);
   starWing.scale.x = -1;
   starWing.position.set(-0.65, 1.52, 0);
   starWing.rotation.z = -0.045;
-  starWing.castShadow = true;
-  starWing.receiveShadow = true;
+  starWing.castShadow = castShadows;
+  starWing.receiveShadow = castShadows;
   visualPivot.add(starWing);
 
   const wingletL = new THREE.Mesh(assets.wingletGeo, accentMat);
@@ -902,16 +903,16 @@ export function createAirplaneEntity(
   // 4. Swept Vertical Tail Fin + Horizontal Stabilizers
   const tailFin = new THREE.Mesh(assets.tailFinGeo, accentMat);
   tailFin.position.set(0, 2.3, -5.35);
-  tailFin.castShadow = true;
+  tailFin.castShadow = castShadows;
   visualPivot.add(tailFin);
 
   const hStabL = new THREE.Mesh(assets.hStabGeo, accentMat);
   hStabL.position.set(0.25, 2.15, -5.85);
-  hStabL.castShadow = true;
+  hStabL.castShadow = castShadows;
   const hStabR = new THREE.Mesh(assets.hStabGeo, accentMat);
   hStabR.scale.x = -1;
   hStabR.position.set(-0.25, 2.15, -5.85);
-  hStabR.castShadow = true;
+  hStabR.castShadow = castShadows;
   visualPivot.add(hStabL, hStabR);
 
   // 5. Cabin portholes along both fuselage sides
@@ -932,7 +933,7 @@ export function createAirplaneEntity(
 
     const nac = new THREE.Mesh(assets.nacelleGeo, accentMat);
     nac.position.set(sx, 1.08, 0.72);
-    nac.castShadow = true;
+    nac.castShadow = castShadows;
     visualPivot.add(nac);
 
     const lip = new THREE.Mesh(assets.intakeRingGeo, assets.chromeMat);
@@ -955,6 +956,7 @@ export function createAirplaneEntity(
   }
 
   // Optional nose propeller on bush_gold sport plane
+  let nosePropGroup: THREE.Group | null = null;
   if (variant === 'bush_gold') {
     const noseProp = new THREE.Group();
     noseProp.position.set(0, 1.88, 7.25);
@@ -968,6 +970,7 @@ export function createAirplaneEntity(
     }
     visualPivot.add(noseProp);
     spinParts.push(noseProp);
+    nosePropGroup = noseProp;
   }
 
   // 7. Tricycle Landing Gear grounded cleanly at y = 0
@@ -985,7 +988,7 @@ export function createAirplaneEntity(
     const wheelGroup = new THREE.Group();
     wheelGroup.position.set(gx, 0.32, gz);
     const tire = new THREE.Mesh(assets.planeTireGeo, assets.tireMat);
-    tire.castShadow = true;
+    tire.castShadow = castShadows;
     const hub = new THREE.Mesh(assets.planeHubGeo, assets.rimMat);
     wheelGroup.add(tire, hub);
     visualPivot.add(wheelGroup);
@@ -1054,6 +1057,7 @@ export function createAirplaneEntity(
     engineOff: false,
     occupantBotId: null,
     destroyed: false,
+    cockpitHideParts: nosePropGroup ? [canopy, nosePropGroup] : [canopy],
   };
 }
 

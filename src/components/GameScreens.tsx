@@ -1,8 +1,10 @@
 import { Car, Check, Crosshair, Crown, Download, Lock, Plane, Play, RotateCcw, ShieldAlert, SlidersHorizontal, Sparkles, UserCheck, Users } from 'lucide-react';
 import {
   CHARACTER_SKINS,
+  GAME_MODES,
   type BotCountOption,
   type CharacterSkinId,
+  type GameMode,
   type GraphicsQuality,
   type LastMatchResult,
 } from '../game/types';
@@ -167,12 +169,14 @@ function CharacterEmblem({ skinId }: { skinId: CharacterSkinId }) {
 }
 
 interface MainMenuProps {
+  gameMode: GameMode;
   characterSkin: CharacterSkinId;
   botCount: BotCountOption;
   autoAim: boolean;
   quality: GraphicsQuality;
   sensitivity: number;
   lastMatchResult: LastMatchResult | null;
+  onGameModeChange: (mode: GameMode) => void;
   onCharacterSkinChange: (skin: CharacterSkinId) => void;
   onBotCountChange: (count: BotCountOption) => void;
   onAutoAimChange: (enabled: boolean) => void;
@@ -182,12 +186,14 @@ interface MainMenuProps {
 }
 
 export function MainMenu({
+  gameMode,
   characterSkin,
   botCount,
   autoAim,
   quality,
   sensitivity,
   lastMatchResult,
+  onGameModeChange,
   onCharacterSkinChange,
   onBotCountChange,
   onAutoAimChange,
@@ -197,6 +203,7 @@ export function MainMenu({
 }: MainMenuProps) {
   const activeSkin =
     CHARACTER_SKINS.find((s) => s.id === characterSkin) ?? CHARACTER_SKINS[0];
+  const isAirOnly = gameMode === 'air_combat';
 
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-gradient-to-r from-slate-950/10 via-slate-950/45 to-slate-950/85 p-4 sm:p-6 md:justify-end md:pr-8 lg:pr-12">
@@ -210,7 +217,9 @@ export function MainMenu({
           {activeSkin.name} · <span className="text-amber-400">{activeSkin.role}</span>
         </div>
         <div className="text-xs text-slate-300">
-          Modèle prêt pour le saut du bus volant
+          {isAirOnly
+            ? 'Pilote prêt pour le combat aérien en avion de chasse'
+            : 'Modèle prêt pour le saut du bus volant'}
         </div>
       </div>
 
@@ -218,23 +227,71 @@ export function MainMenu({
         <div className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-amber-400">
-              <span>Battle Royale 3D</span>
+              <span>{isAirOnly ? 'Combat Aérien 3D' : 'Battle Royale 3D'}</span>
               <span aria-hidden="true">·</span>
-              <span>{botCount === 0 ? 'Exploration libre' : `${botCount} Bots IA`}</span>
+              <span>{botCount === 0 ? 'Vol libre' : `${botCount} ${isAirOnly ? 'Avions IA' : 'Bots IA'}`}</span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1">
                 <Plane className="h-3.5 w-3.5" />
-                Avions, Hélicos, Bateaux &
-                <Car className="h-3.5 w-3.5" />
-                Voitures
+                {isAirOnly ? (
+                  'Avions uniquement'
+                ) : (
+                  <>
+                    Avions, Hélicos, Bateaux &
+                    <Car className="h-3.5 w-3.5" />
+                    Voitures
+                  </>
+                )}
               </span>
             </div>
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
               HORIZON ROYALE
             </h1>
             <p className="max-w-xl text-xs sm:text-sm leading-relaxed text-slate-300">
-              Choisissez votre combattant, sautez du bus volant, pilotez avions, hélicoptères, bateaux et voitures, et affrontez {botCount === 0 ? 'le terrain en solo' : `jusqu’à ${botCount} bots IA`}.
+              {isAirOnly
+                ? `Démarrez directement en plein vol aux commandes d’un avion dans un ciel infini parsemé de nuages et de morceaux de terre flottants — aucune carte au sol — et affrontez ${botCount === 0 ? 'le ciel en vol libre' : `jusqu’à ${botCount} avions IA`}.`
+                : `Choisissez votre combattant, sautez du bus volant, pilotez avions, hélicoptères, bateaux et voitures, et affrontez ${botCount === 0 ? 'le terrain en solo' : `jusqu’à ${botCount} bots IA`}.`}
             </p>
+          </div>
+
+          {/* Game mode selector */}
+          <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-3.5">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+              <Plane className="h-3.5 w-3.5 text-sky-400" />
+              Mode de jeu
+            </span>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {GAME_MODES.map((m) => {
+                const selected = gameMode === m.id;
+                const airCard = m.id === 'air_combat';
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onGameModeChange(m.id)}
+                    className={`flex flex-col gap-1 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                      selected
+                        ? airCard
+                          ? 'border-sky-400 bg-sky-950/55 ring-1 ring-sky-400/75'
+                          : 'border-amber-400 bg-amber-950/45 ring-1 ring-amber-400/75'
+                        : 'border-white/10 bg-slate-950/75 hover:border-white/25 hover:bg-slate-900/90'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-base font-bold text-white leading-none">
+                        {m.label}
+                      </span>
+                      {selected && (
+                        <Check className={`h-4 w-4 ${airCard ? 'text-sky-300' : 'text-amber-300'}`} />
+                      )}
+                    </div>
+                    <span className="text-[11px] leading-snug text-slate-400">
+                      {m.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {lastMatchResult && (
@@ -431,20 +488,37 @@ export function MainMenu({
           </div>
 
           {/* Controls grid */}
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-slate-900/80 p-3.5 text-xs sm:grid-cols-3">
-            <div>
-              <div className="font-semibold text-white">Bus & Déplacement</div>
-              <div className="text-slate-400">Espace sauter/planeur · ZQSD/WASD · Shift / U sprint</div>
+          {isAirOnly ? (
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-slate-900/80 p-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <div className="font-semibold text-white">Pilotage Cockpit</div>
+                <div className="text-slate-400">Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude</div>
+              </div>
+              <div>
+                <div className="font-semibold text-white">Lasers & Autoguidé</div>
+                <div className="text-slate-400">Clic G Lasers avant · Clic D Autoguidé (10s · 15s de visée)</div>
+              </div>
+              <div>
+                <div className="font-semibold text-white">Moteur & Essence</div>
+                <div className="text-slate-400">M Arrêt moteur · Shift/U Turbo · R Bidon (+50% essence)</div>
+              </div>
             </div>
-            <div>
-              <div className="font-semibold text-white">Caméra & Combat</div>
-              <div className="text-slate-400">Souris · Clic G tirer · O / Clic D viseur · I recalibrage</div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-slate-900/80 p-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <div className="font-semibold text-white">Bus & Déplacement</div>
+                <div className="text-slate-400">Espace sauter/planeur · ZQSD/WASD · Shift / U sprint</div>
+              </div>
+              <div>
+                <div className="font-semibold text-white">Caméra & Combat</div>
+                <div className="text-slate-400">Souris · Clic G tirer · O / Clic D viseur · I recalibrage</div>
+              </div>
+              <div>
+                <div className="font-semibold text-white">Véhicules & Essence</div>
+                <div className="text-slate-400">E avion/hélico/bateau/voiture · R bidon · Clic G/D armes</div>
+              </div>
             </div>
-            <div>
-              <div className="font-semibold text-white">Véhicules & Essence</div>
-              <div className="text-slate-400">E avion/hélico/bateau/voiture · R bidon · Clic G/D armes</div>
-            </div>
-          </div>
+          )}
 
           {/* Settings */}
           <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-slate-900/60 p-3.5 sm:flex-row sm:items-center sm:justify-between">
@@ -506,7 +580,7 @@ export function MainMenu({
               LANCER LA PARTIE ({activeSkin.name.toUpperCase()})
             </button>
             <a
-              href="/horizon-royale.zip"
+              href={`${import.meta.env.BASE_URL}horizon-royale.zip`}
               download="horizon-royale.zip"
               className="flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-slate-900 px-4 py-3.5 text-xs font-semibold text-slate-200 hover:border-amber-400/50 hover:bg-slate-800 hover:text-white transition-colors whitespace-nowrap"
               title="Télécharger le code source du jeu en fichier ZIP"
@@ -522,12 +596,14 @@ export function MainMenu({
 }
 
 interface PauseModalProps {
+  gameMode: GameMode;
   characterSkin: CharacterSkinId;
   botCount: BotCountOption;
   autoAimAllowed: boolean;
   autoAimEnabled: boolean;
   quality: GraphicsQuality;
   sensitivity: number;
+  onGameModeChange: (mode: GameMode) => void;
   onCharacterSkinChange: (skin: CharacterSkinId) => void;
   onBotCountChange: (count: BotCountOption) => void;
   onQualityChange: (q: GraphicsQuality) => void;
@@ -538,12 +614,14 @@ interface PauseModalProps {
 }
 
 export function PauseModal({
+  gameMode,
   characterSkin,
   botCount,
   autoAimAllowed,
   autoAimEnabled,
   quality,
   sensitivity,
+  onGameModeChange,
   onCharacterSkinChange,
   onBotCountChange,
   onQualityChange,
@@ -554,13 +632,36 @@ export function PauseModal({
 }: PauseModalProps) {
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-slate-950/75 p-6">
-      <div className="w-full max-w-md rounded-2xl border border-white/15 bg-slate-950/95 p-7 shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/95 p-7 shadow-2xl">
         <h2 className="font-display text-3xl font-bold text-white">PARTIE EN PAUSE</h2>
         <p className="mt-1 text-xs text-slate-400">
-          Ajustez vos réglages ou recommencez avec un autre personnage.
+          Ajustez vos réglages ou recommencez avec un autre mode ou personnage.
         </p>
 
         <div className="mt-5 flex flex-col gap-4 rounded-xl border border-white/10 bg-slate-900/70 p-4">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-slate-200">
+              Mode de jeu (prochaine partie)
+            </span>
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1">
+              {GAME_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => onGameModeChange(m.id)}
+                  className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    gameMode === m.id
+                      ? m.id === 'air_combat'
+                        ? 'bg-sky-500 text-slate-950 font-semibold'
+                        : 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex items-center justify-between rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-xs">
             <span className="flex items-center gap-1.5 text-slate-300">
               <Lock className="h-3.5 w-3.5 text-slate-400" />

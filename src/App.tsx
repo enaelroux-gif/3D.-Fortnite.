@@ -5,6 +5,7 @@ import { BattleRoyaleEngine } from './game/engine';
 import type {
   BotCountOption,
   CharacterSkinId,
+  GameMode,
   GraphicsQuality,
   HudSnapshot,
 } from './game/types';
@@ -16,6 +17,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [engineNonce, setEngineNonce] = useState<number>(0);
+  const [gameMode, setGameMode] = useState<GameMode>('battle_royale');
   const [characterSkin, setCharacterSkin] = useState<CharacterSkinId>('horizon_scout');
   const [botCount, setBotCount] = useState<BotCountOption>(50);
   const [autoAim, setAutoAim] = useState<boolean>(false);
@@ -51,6 +53,11 @@ export default function App() {
     };
   }, [engineNonce]);
 
+  const handleGameModeChange = (mode: GameMode) => {
+    setGameMode(mode);
+    engineRef.current?.setGameMode(mode);
+  };
+
   const handleCharacterSkinChange = (skin: CharacterSkinId) => {
     setCharacterSkin(skin);
     engineRef.current?.setCharacterSkin(skin);
@@ -83,7 +90,7 @@ export default function App() {
   };
 
   const handleStart = () => {
-    engineRef.current?.startNewGame(botCount, autoAim, characterSkin);
+    engineRef.current?.startNewGame(botCount, autoAim, characterSkin, gameMode);
   };
 
   const handleReturnToMenu = () => {
@@ -152,12 +159,14 @@ export default function App() {
       {/* Game HUD & Screens */}
       {hud && hud.phase === 'menu' && (
         <MainMenu
+          gameMode={gameMode}
           characterSkin={characterSkin}
           botCount={botCount}
           autoAim={autoAim}
           quality={quality}
           sensitivity={sensitivity}
           lastMatchResult={hud.lastMatchResult}
+          onGameModeChange={handleGameModeChange}
           onCharacterSkinChange={handleCharacterSkinChange}
           onBotCountChange={handleBotCountChange}
           onAutoAimChange={handleAutoAimChange}
@@ -180,12 +189,14 @@ export default function App() {
 
       {hud && hud.phase === 'paused' && (
         <PauseModal
+          gameMode={gameMode}
           characterSkin={characterSkin}
           botCount={botCount}
           autoAimAllowed={hud.autoAimAllowed}
           autoAimEnabled={hud.autoAimEnabled}
           quality={quality}
           sensitivity={sensitivity}
+          onGameModeChange={handleGameModeChange}
           onCharacterSkinChange={handleCharacterSkinChange}
           onBotCountChange={handleBotCountChange}
           onQualityChange={handleQualityChange}

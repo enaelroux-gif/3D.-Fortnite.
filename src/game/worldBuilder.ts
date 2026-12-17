@@ -32,6 +32,7 @@ import type {
   ChestEntity,
   CylinderCollider,
   FloorSlab,
+  GameMode,
   GasStationEntity,
   HelicopterVariant,
   LootPickup,
@@ -552,7 +553,303 @@ export function createLootMesh(
   return group;
 }
 
-export function buildWorld(seed: number): WorldData {
+function buildAirCombatSkyWorld(
+  rng: () => number,
+  worldGroup: THREE.Group,
+  boxColliders: BoxCollider[],
+  cylinderColliders: CylinderCollider[],
+  disposables: WorldData['disposables'],
+): WorldData {
+  // --- 1. MULTI-ALTITUDE 3D PUFFY CLOUDS (lower cloud deck + flight corridor + high altitude) ---
+  const puffA = normalizeForMerge(new THREE.SphereGeometry(13, 10, 8));
+  puffA.scale(1.65, 0.68, 1.15);
+  const puffB = normalizeForMerge(new THREE.SphereGeometry(10.5, 10, 8));
+  puffB.scale(1.35, 0.65, 1.0);
+  puffB.translate(13.5, -1.8, 2.5);
+  const puffC = normalizeForMerge(new THREE.SphereGeometry(9.5, 10, 8));
+  puffC.scale(1.25, 0.64, 1.05);
+  puffC.translate(-12.5, -2.0, -2.2);
+  const puffD = normalizeForMerge(new THREE.SphereGeometry(8.8, 10, 8));
+  puffD.scale(1.2, 0.62, 1.1);
+  puffD.translate(1.5, 4.2, -2.8);
+
+  const cloudGeo = mergeGeometries([puffA, puffB, puffC, puffD], false)!;
+  puffA.dispose();
+  puffB.dispose();
+  puffC.dispose();
+  puffD.dispose();
+
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.94,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.9,
+  });
+
+  const cloudCount = 96;
+  const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
+  cloudInst.castShadow = false;
+  cloudInst.receiveShadow = false;
+  const dummy = new THREE.Object3D();
+
+  for (let i = 0; i < cloudCount; i++) {
+    const ang = rng() * Math.PI * 2;
+    let rad: number;
+    let cy: number;
+    let sx: number;
+    let sy: number;
+    let sz: number;
+
+    if (i < 48) {
+      // Lower cloud sea beneath flight altitude so looking down shows bright sunlit clouds
+      rad = 55 + Math.sqrt(rng()) * 880;
+      cy = -18 + rng() * 40;
+      const base = 1.25 + rng() * 1.45;
+      sx = base * (1.05 + rng() * 0.45);
+      sy = base * (0.48 + rng() * 0.25);
+      sz = base * (1.0 + rng() * 0.4);
+    } else if (i < 80) {
+      // Mid-altitude dogfighting clouds to weave around & through
+      rad = 80 + Math.sqrt(rng()) * 630;
+      cy = 44 + rng() * 76;
+      const base = 0.72 + rng() * 0.68;
+      sx = base * (0.95 + rng() * 0.35);
+      sy = base * (0.62 + rng() * 0.22);
+      sz = base * (0.95 + rng() * 0.35);
+    } else {
+      // High sky wisps
+      rad = 110 + Math.sqrt(rng()) * 740;
+      cy = 134 + rng() * 40;
+      const base = 0.95 + rng() * 0.8;
+      sx = base * 1.15;
+      sy = base * 0.6;
+      sz = base;
+    }
+
+    dummy.position.set(Math.cos(ang) * rad, cy, Math.sin(ang) * rad);
+    dummy.rotation.set(0, rng() * Math.PI * 2, 0);
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    cloudInst.setMatrixAt(i, dummy.matrix);
+  }
+  cloudInst.instanceMatrix.needsUpdate = true;
+  cloudInst.computeBoundingSphere();
+  worldGroup.add(cloudInst);
+  disposables.geometries.push(cloudGeo);
+  disposables.materials.push(cloudMat);
+
+  // --- 2. FLOATING SKY-ISLAND CHUNKS ("MORCEAUX DE TERRE QUI VOLENT") ---
+  const grassGeos: THREE.BufferGeometry[] = [];
+  const soilGeos: THREE.BufferGeometry[] = [];
+  const rockGeos: THREE.BufferGeometry[] = [];
+  const trunkGeos: THREE.BufferGeometry[] = [];
+  const foliageGeos: THREE.BufferGeometry[] = [];
+
+  const placedChunks: { x: number; y: number; z: number; r: number }[] = [];
+  const targetChunks = 24;
+
+  for (let i = 0; i < targetChunks; i++) {
+    let cx = 0;
+    let cz = 0;
+    let cy = 72;
+    const radius = 10.5 + rng() * 15.5;
+    let placed = false;
+
+    for (let attempt = 0; attempt < 45; attempt++) {
+      const ang = (i / targetChunks) * Math.PI * 2 + (rng() - 0.5) * 0.65;
+      const radialDist = 90 + rng() * 470;
+      cx = Math.cos(ang) * radialDist;
+      cz = Math.sin(ang) * radialDist;
+      cy = i < 5 ? 36 + rng() * 24 : i < 18 ? 58 + rng() * 54 : 112 + rng() * 24;
+
+      let overlaps = false;
+      for (let p = 0; p < placedChunks.length; p++) {
+        const other = placedChunks[p];
+        const minSep = radius + other.r + 34;
+        if (Math.hypot(cx - other.x, cz - other.z) < minSep && Math.abs(cy - other.y) < 30) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) {
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) continue;
+    placedChunks.push({ x: cx, y: cy, z: cz, r: radius });
+
+    const yaw = rng() * Math.PI * 2;
+    const sides = 7 + Math.floor(rng() * 3);
+    const stretchX = 0.85 + rng() * 0.32;
+    const stretchZ = 0.85 + rng() * 0.32;
+    const topThick = 2.2 + rng() * 1.6;
+    const rockDepth = radius * (0.72 + rng() * 0.45);
+
+    // Grassy top plateau
+    const gCap = new THREE.CylinderGeometry(radius * 0.92, radius, 1.35, sides);
+    gCap.scale(stretchX, 1, stretchZ);
+    pushGeo(grassGeos, gCap, cx, cy + 0.65, cz, 0, yaw, 0, 0);
+    gCap.dispose();
+
+    // Rich brown earth rim underneath grass
+    const sBody = new THREE.CylinderGeometry(radius * 0.97, radius * 0.81, topThick, sides);
+    sBody.scale(stretchX, 1, stretchZ);
+    pushGeo(soilGeos, sBody, cx, cy - topThick * 0.5, cz, 0, yaw, 0, 0);
+    sBody.dispose();
+
+    // Central faceted rocky spire tapering down into the sky
+    const rCore = new THREE.ConeGeometry(radius * 0.82, rockDepth, sides);
+    rCore.scale(stretchX, 1, stretchZ);
+    pushGeo(rockGeos, rCore, cx, cy - topThick - rockDepth * 0.5 + 0.25, cz, Math.PI, yaw, 0, 0);
+    rCore.dispose();
+
+    // Off-center hanging rock stalactites for organic torn-earth silhouette
+    const subCount = 2 + Math.floor(rng() * 3);
+    for (let s = 0; s < subCount; s++) {
+      const sa = yaw + (s / subCount) * Math.PI * 2 + rng() * 0.5;
+      const sr = radius * (0.34 + rng() * 0.28);
+      const subRad = radius * (0.26 + rng() * 0.16);
+      const subLen = rockDepth * (0.45 + rng() * 0.38);
+      const subCone = new THREE.ConeGeometry(subRad, subLen, 6);
+      pushGeo(
+        rockGeos,
+        subCone,
+        cx + Math.cos(sa) * sr * stretchX,
+        cy - topThick - subLen * 0.45,
+        cz + Math.sin(sa) * sr * stretchZ,
+        Math.PI,
+        sa,
+        (rng() - 0.5) * 0.14,
+        0,
+      );
+      subCone.dispose();
+    }
+
+    // Surface trees & boulders perched on ~75% of floating earth chunks
+    if (rng() < 0.78) {
+      const treeCount = radius > 16 ? 2 + Math.floor(rng() * 2) : 1 + Math.floor(rng() * 2);
+      for (let t = 0; t < treeCount; t++) {
+        const ta = yaw + t * 2.1 + rng() * 0.8;
+        const tr = radius * (0.16 + rng() * 0.42);
+        const tx = cx + Math.cos(ta) * tr * stretchX;
+        const tz = cz + Math.sin(ta) * tr * stretchZ;
+        const baseTy = cy + 1.28;
+        const tScale = 0.8 + rng() * 0.55;
+
+        const trunk = new THREE.CylinderGeometry(0.24 * tScale, 0.38 * tScale, 3.2 * tScale, 6);
+        pushGeo(trunkGeos, trunk, tx, baseTy + 1.6 * tScale, tz, 0, 0, 0, 0);
+        trunk.dispose();
+
+        const cone1 = new THREE.ConeGeometry(2.1 * tScale, 3.8 * tScale, 7);
+        pushGeo(foliageGeos, cone1, tx, baseTy + 3.8 * tScale, tz, 0, ta, 0, 0);
+        cone1.dispose();
+
+        const cone2 = new THREE.ConeGeometry(1.55 * tScale, 3.1 * tScale, 7);
+        pushGeo(foliageGeos, cone2, tx, baseTy + 5.7 * tScale, tz, 0, ta + 0.5, 0, 0);
+        cone2.dispose();
+
+        cylinderColliders.push({
+          x: tx,
+          z: tz,
+          radius: 0.42 * tScale,
+          minY: baseTy,
+          maxY: baseTy + 6.5 * tScale,
+          blocksBullets: true,
+        });
+      }
+    }
+
+    if (rng() < 0.65) {
+      const ba = rng() * Math.PI * 2;
+      const br = radius * (0.2 + rng() * 0.45);
+      const bSize = 1.1 + rng() * 1.3;
+      const boulder = new THREE.DodecahedronGeometry(bSize, 0);
+      boulder.scale(1.2, 0.78, 1.0);
+      pushGeo(
+        rockGeos,
+        boulder,
+        cx + Math.cos(ba) * br * stretchX,
+        cy + 1.32 + bSize * 0.35,
+        cz + Math.sin(ba) * br * stretchZ,
+        rng() * 0.4,
+        ba,
+        0,
+        0,
+      );
+      boulder.dispose();
+    }
+
+    // Physical colliders for main earth crust & tapered rocky underside
+    const halfX = radius * stretchX * 0.86;
+    const halfZ = radius * stretchZ * 0.86;
+    boxColliders.push({
+      minX: cx - halfX,
+      maxX: cx + halfX,
+      minZ: cz - halfZ,
+      maxZ: cz + halfZ,
+      minY: cy - topThick - 0.8,
+      maxY: cy + 1.45,
+      blocksBullets: true,
+    });
+    boxColliders.push({
+      minX: cx - halfX * 0.58,
+      maxX: cx + halfX * 0.58,
+      minZ: cz - halfZ * 0.58,
+      maxZ: cz + halfZ * 0.58,
+      minY: cy - topThick - rockDepth * 0.72,
+      maxY: cy - topThick - 0.7,
+      blocksBullets: true,
+    });
+  }
+
+  const addMergedPart = (
+    geos: THREE.BufferGeometry[],
+    color: number,
+    roughness: number,
+    castShadow = true,
+  ) => {
+    if (geos.length === 0) return;
+    const merged = mergeGeometries(geos, false);
+    for (let i = 0; i < geos.length; i++) geos[i].dispose();
+    if (!merged) return;
+    const mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    worldGroup.add(mesh);
+    disposables.geometries.push(merged);
+    disposables.materials.push(mat);
+  };
+
+  addMergedPart(grassGeos, 0x4d8b3b, 0.9, true);
+  addMergedPart(soilGeos, 0x6b4f35, 0.94, true);
+  addMergedPart(rockGeos, 0x57534e, 0.95, true);
+  addMergedPart(trunkGeos, 0x5c3d2e, 0.92, true);
+  addMergedPart(foliageGeos, 0x2d6a36, 0.88, true);
+
+  return {
+    worldGroup,
+    boxColliders,
+    cylinderColliders,
+    floorSlabs: [],
+    chests: [],
+    lootPickups: [],
+    vehicles: [],
+    gasStations: [],
+    houseCenters: [],
+    disposables,
+  };
+}
+
+export function buildWorld(seed: number, gameMode: GameMode = 'battle_royale'): WorldData {
+  const airOnly = gameMode === 'air_combat';
   const rng = seededRandom(seed);
   const worldGroup = new THREE.Group();
   const boxColliders: BoxCollider[] = [];
@@ -573,6 +870,10 @@ export function buildWorld(seed: number): WorldData {
     materials: [],
     textures: [],
   };
+
+  if (airOnly) {
+    return buildAirCombatSkyWorld(rng, worldGroup, boxColliders, cylinderColliders, disposables);
+  }
 
   // Curated architecture across all 12 POIs (scaled 1.8x world with new urban, farm & lakeside buildings)
   const houseBlueprints: HouseBlueprint[] = [
@@ -1522,27 +1823,54 @@ export function buildWorld(seed: number): WorldData {
       });
     });
 
+    // Extra parked spare planes across airport apron when in Air Combat mode
+    if (airOnly) {
+      const extraPlaneSpawns: { x: number; z: number; yaw: number; variant: AirplaneVariant }[] = [
+        { x: 382, z: -12, yaw: Math.PI * 0.5, variant: 'jet_red' },
+        { x: 382, z: 46, yaw: Math.PI * 0.5, variant: 'jet_blue' },
+        { x: 422, z: -55, yaw: 0, variant: 'bush_gold' },
+        { x: -196, z: -145, yaw: Math.PI, variant: 'jet_blue' },
+        { x: 171, z: 392, yaw: 0, variant: 'jet_red' },
+      ];
+      extraPlaneSpawns.forEach((ps) => {
+        const py = Math.max(1.2, getTerrainHeight(ps.x, ps.z));
+        const plane = createAirplaneEntity(
+          nextVehicleId++,
+          ps.x,
+          py,
+          ps.z,
+          ps.yaw,
+          ps.variant,
+          disposables.materials,
+        );
+        worldGroup.add(plane.group);
+        vehicles.push(plane);
+      });
+    }
+
     // 4 Armed Flyable Helicopters across Airport, Military Base, Port-Écume & Grand Lac Émeraude
-    const heliSpawns: { x: number; z: number; yaw: number; variant: HelicopterVariant }[] = [
-      { x: AIRPORT_BOUNDS.helipadX, z: AIRPORT_BOUNDS.helipadZ, yaw: Math.PI * 0.5, variant: 'rescue_red' },
-      { x: MILITARY_BOUNDS.cx, z: MILITARY_BOUNDS.cz, yaw: 0.4, variant: 'tactical_green' },
-      { x: 18, z: 460, yaw: 0.1, variant: 'stealth_black' },
-      { x: -16, z: 138, yaw: -0.5, variant: 'rescue_red' },
-    ];
-    heliSpawns.forEach((hs) => {
-      const hy = getTerrainHeight(hs.x, hs.z);
-      const heli = createHelicopterEntity(
-        nextVehicleId++,
-        hs.x,
-        hy,
-        hs.z,
-        hs.yaw,
-        hs.variant,
-        disposables.materials,
-      );
-      worldGroup.add(heli.group);
-      vehicles.push(heli);
-    });
+    if (!airOnly) {
+      const heliSpawns: { x: number; z: number; yaw: number; variant: HelicopterVariant }[] = [
+        { x: AIRPORT_BOUNDS.helipadX, z: AIRPORT_BOUNDS.helipadZ, yaw: Math.PI * 0.5, variant: 'rescue_red' },
+        { x: MILITARY_BOUNDS.cx, z: MILITARY_BOUNDS.cz, yaw: 0.4, variant: 'tactical_green' },
+        { x: 18, z: 460, yaw: 0.1, variant: 'stealth_black' },
+        { x: -16, z: 138, yaw: -0.5, variant: 'rescue_red' },
+      ];
+      heliSpawns.forEach((hs) => {
+        const hy = getTerrainHeight(hs.x, hs.z);
+        const heli = createHelicopterEntity(
+          nextVehicleId++,
+          hs.x,
+          hy,
+          hs.z,
+          hs.yaw,
+          hs.variant,
+          disposables.materials,
+        );
+        worldGroup.add(heli.group);
+        vehicles.push(heli);
+      });
+    }
   }
 
   // --- 2 SMALL SINGLE-RUNWAY AIRSTRIPS (HANGAR + TREMPLIN RAMP + PARKED AIRPLANE) ---
@@ -1991,30 +2319,32 @@ export function buildWorld(seed: number): WorldData {
     bollardGeo.dispose();
 
     // 9 Drivable Armed 20mm Patrol Boats moored across lakes, rivers & coastal bays
-    const boatSpawns: { x: number; z: number; yaw: number; variant: BoatVariant }[] = [
-      { x: -58, z: 174, yaw: -2.4, variant: 'patrol_navy' },       // Grand Lac Émeraude (ponton)
-      { x: -102, z: 253, yaw: -0.25, variant: 'coastguard_red' },   // Grand Lac Émeraude (rive sud)
-      { x: 134, z: -363, yaw: 0.9, variant: 'stealth_teal' },       // Lac Boréal
-      { x: -344, z: 82, yaw: -1.45, variant: 'patrol_navy' },       // Lagune des Roseaux
-      { x: -57, z: 20, yaw: -2.85, variant: 'coastguard_red' },     // Rivière Émeraude (Bourg-Soleil)
-      { x: 307, z: 209, yaw: 1.65, variant: 'stealth_teal' },       // Rivière du Levant (Ferme du Val)
-      { x: -152, z: 657, yaw: 2.75, variant: 'patrol_navy' },       // Embouchure Rivière Émeraude
-      { x: -28, z: 684, yaw: Math.PI, variant: 'coastguard_red' },  // Plage Sud Port-Écume
-      { x: 698, z: 265, yaw: -1.6, variant: 'stealth_teal' },       // Baie Est
-    ];
-    boatSpawns.forEach((bs) => {
-      const boat = createBoatEntity(
-        nextVehicleId++,
-        bs.x,
-        WATER_LEVEL,
-        bs.z,
-        bs.yaw,
-        bs.variant,
-        disposables.materials,
-      );
-      worldGroup.add(boat.group);
-      vehicles.push(boat);
-    });
+    if (!airOnly) {
+      const boatSpawns: { x: number; z: number; yaw: number; variant: BoatVariant }[] = [
+        { x: -58, z: 174, yaw: -2.4, variant: 'patrol_navy' },       // Grand Lac Émeraude (ponton)
+        { x: -102, z: 253, yaw: -0.25, variant: 'coastguard_red' },   // Grand Lac Émeraude (rive sud)
+        { x: 134, z: -363, yaw: 0.9, variant: 'stealth_teal' },       // Lac Boréal
+        { x: -344, z: 82, yaw: -1.45, variant: 'patrol_navy' },       // Lagune des Roseaux
+        { x: -57, z: 20, yaw: -2.85, variant: 'coastguard_red' },     // Rivière Émeraude (Bourg-Soleil)
+        { x: 307, z: 209, yaw: 1.65, variant: 'stealth_teal' },       // Rivière du Levant (Ferme du Val)
+        { x: -152, z: 657, yaw: 2.75, variant: 'patrol_navy' },       // Embouchure Rivière Émeraude
+        { x: -28, z: 684, yaw: Math.PI, variant: 'coastguard_red' },  // Plage Sud Port-Écume
+        { x: 698, z: 265, yaw: -1.6, variant: 'stealth_teal' },       // Baie Est
+      ];
+      boatSpawns.forEach((bs) => {
+        const boat = createBoatEntity(
+          nextVehicleId++,
+          bs.x,
+          WATER_LEVEL,
+          bs.z,
+          bs.yaw,
+          bs.variant,
+          disposables.materials,
+        );
+        worldGroup.add(boat.group);
+        vehicles.push(boat);
+      });
+    }
 
     // Port-Écume Lighthouse on coastal cape (36, 488)
     const lhX = 36;
@@ -2070,42 +2400,44 @@ export function buildWorld(seed: number): WorldData {
     addFenceRun(214, 294, 14.0, 0);
     addFenceRun(248, 304, 12.0, 0.35);
 
-    const carSpawns: { x: number; z: number; yaw: number; variant: CarVariant }[] = [
-      { x: -196, z: -36, yaw: 0.35, variant: 'civil' },
-      { x: -190, z: -16, yaw: -1.4, variant: 'civil' },
-      { x: -8, z: 14, yaw: 0.8, variant: 'civil' },
-      { x: 18, z: -8, yaw: -1.1, variant: 'civil' },
-      { x: 82, z: -62, yaw: 0.4, variant: 'civil' },
-      { x: 94, z: -56, yaw: -1.5, variant: 'service' },
-      { x: -348, z: 314, yaw: 0.45, variant: 'civil' },
-      { x: -332, z: -262, yaw: 0.4, variant: 'military' },
-      { x: -342, z: -292, yaw: 0.2, variant: 'military' },
-      { x: 334, z: -4, yaw: 0.05, variant: 'service' },
-      { x: 334, z: 32, yaw: Math.PI, variant: 'service' },
-      { x: 230, z: 298, yaw: -0.6, variant: 'civil' },
-      { x: -24, z: 136, yaw: 0.3, variant: 'civil' },
-      { x: -18, z: 452, yaw: 1.2, variant: 'service' },
-      // Formule 1 (Grand Prix cars across central roads, airport & small airstrips)
-      { x: 10, z: -12, yaw: 0.42, variant: 'formula1' },
-      { x: 96, z: -64, yaw: -1.1, variant: 'formula1' },
-      { x: 338, z: 16, yaw: 0.25, variant: 'formula1' },
-      { x: -196, z: -172, yaw: Math.PI, variant: 'formula1' },
-      { x: 171, z: 424, yaw: 0, variant: 'formula1' },
-    ];
-    let nextCarId = 100;
-    for (const cs of carSpawns) {
-      const cy = getTerrainHeight(cs.x, cs.z);
-      const car = createCarEntity(
-        nextCarId++,
-        cs.x,
-        cy,
-        cs.z,
-        cs.yaw,
-        cs.variant,
-        disposables.materials,
-      );
-      worldGroup.add(car.group);
-      vehicles.push(car);
+    if (!airOnly) {
+      const carSpawns: { x: number; z: number; yaw: number; variant: CarVariant }[] = [
+        { x: -196, z: -36, yaw: 0.35, variant: 'civil' },
+        { x: -190, z: -16, yaw: -1.4, variant: 'civil' },
+        { x: -8, z: 14, yaw: 0.8, variant: 'civil' },
+        { x: 18, z: -8, yaw: -1.1, variant: 'civil' },
+        { x: 82, z: -62, yaw: 0.4, variant: 'civil' },
+        { x: 94, z: -56, yaw: -1.5, variant: 'service' },
+        { x: -348, z: 314, yaw: 0.45, variant: 'civil' },
+        { x: -332, z: -262, yaw: 0.4, variant: 'military' },
+        { x: -342, z: -292, yaw: 0.2, variant: 'military' },
+        { x: 334, z: -4, yaw: 0.05, variant: 'service' },
+        { x: 334, z: 32, yaw: Math.PI, variant: 'service' },
+        { x: 230, z: 298, yaw: -0.6, variant: 'civil' },
+        { x: -24, z: 136, yaw: 0.3, variant: 'civil' },
+        { x: -18, z: 452, yaw: 1.2, variant: 'service' },
+        // Formule 1 (Grand Prix cars across central roads, airport & small airstrips)
+        { x: 10, z: -12, yaw: 0.42, variant: 'formula1' },
+        { x: 96, z: -64, yaw: -1.1, variant: 'formula1' },
+        { x: 338, z: 16, yaw: 0.25, variant: 'formula1' },
+        { x: -196, z: -172, yaw: Math.PI, variant: 'formula1' },
+        { x: 171, z: 424, yaw: 0, variant: 'formula1' },
+      ];
+      let nextCarId = 100;
+      for (const cs of carSpawns) {
+        const cy = getTerrainHeight(cs.x, cs.z);
+        const car = createCarEntity(
+          nextCarId++,
+          cs.x,
+          cy,
+          cs.z,
+          cs.yaw,
+          cs.variant,
+          disposables.materials,
+        );
+        worldGroup.add(car.group);
+        vehicles.push(car);
+      }
     }
   }
 
@@ -2307,73 +2639,75 @@ export function buildWorld(seed: number): WorldData {
     }
   }
 
-  // Build composite Chest meshes
-  const chestWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72, metalness: 0.08 });
-  const chestGoldMat = new THREE.MeshStandardMaterial({
-    color: 0xfbbf24,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.45,
-    roughness: 0.22,
-    metalness: 0.86,
-  });
-  const chestBaseGeo = new THREE.BoxGeometry(1.12, 0.56, 0.76);
-  const chestLidGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.14, 10, 1, false, 0, Math.PI);
-  chestLidGeo.rotateZ(Math.PI / 2);
-  const chestBandGeo = new THREE.BoxGeometry(0.14, 0.58, 0.8);
-  const chestGlowGeo = new THREE.RingGeometry(0.68, 0.98, 22);
-  disposables.geometries.push(chestBaseGeo, chestLidGeo, chestBandGeo, chestGlowGeo);
-  disposables.materials.push(chestWoodMat, chestGoldMat);
-
-  chestCandidates.forEach((cc, idx) => {
-    const group = new THREE.Group();
-    group.position.set(cc.x, cc.y, cc.z);
-    group.rotation.y = cc.yaw;
-
-    const base = new THREE.Mesh(chestBaseGeo, chestWoodMat);
-    base.position.y = 0.28;
-    base.castShadow = true;
-    base.receiveShadow = true;
-
-    const bandL = new THREE.Mesh(chestBandGeo, chestGoldMat);
-    bandL.position.set(-0.36, 0.29, 0);
-    const bandR = new THREE.Mesh(chestBandGeo, chestGoldMat);
-    bandR.position.set(0.36, 0.29, 0);
-
-    const lidPivot = new THREE.Group();
-    lidPivot.position.set(0, 0.55, -0.36);
-    const lid = new THREE.Mesh(chestLidGeo, chestGoldMat);
-    lid.position.set(0, 0, 0.36);
-    lid.castShadow = true;
-    lidPivot.add(lid);
-
-    const glowMat = new THREE.MeshBasicMaterial({
-      color: 0xfacc15,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      depthWrite: false,
+  // Build composite Chest meshes (skipped in Air Combat mode)
+  if (!airOnly) {
+    const chestWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72, metalness: 0.08 });
+    const chestGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.45,
+      roughness: 0.22,
+      metalness: 0.86,
     });
-    const glowMesh = new THREE.Mesh(chestGlowGeo, glowMat);
-    glowMesh.rotation.x = -Math.PI / 2;
-    glowMesh.position.y = 0.04;
-    disposables.materials.push(glowMat);
+    const chestBaseGeo = new THREE.BoxGeometry(1.12, 0.56, 0.76);
+    const chestLidGeo = new THREE.CylinderGeometry(0.38, 0.38, 1.14, 10, 1, false, 0, Math.PI);
+    chestLidGeo.rotateZ(Math.PI / 2);
+    const chestBandGeo = new THREE.BoxGeometry(0.14, 0.58, 0.8);
+    const chestGlowGeo = new THREE.RingGeometry(0.68, 0.98, 22);
+    disposables.geometries.push(chestBaseGeo, chestLidGeo, chestBandGeo, chestGlowGeo);
+    disposables.materials.push(chestWoodMat, chestGoldMat);
 
-    group.add(base, bandL, bandR, lidPivot, glowMesh);
-    worldGroup.add(group);
+    chestCandidates.forEach((cc, idx) => {
+      const group = new THREE.Group();
+      group.position.set(cc.x, cc.y, cc.z);
+      group.rotation.y = cc.yaw;
 
-    chests.push({
-      uid: idx + 1,
-      x: cc.x,
-      y: cc.y,
-      z: cc.z,
-      yaw: cc.yaw,
-      opened: false,
-      openProgress: 0,
-      group,
-      lidPivot,
-      glowMesh,
+      const base = new THREE.Mesh(chestBaseGeo, chestWoodMat);
+      base.position.y = 0.28;
+      base.castShadow = true;
+      base.receiveShadow = true;
+
+      const bandL = new THREE.Mesh(chestBandGeo, chestGoldMat);
+      bandL.position.set(-0.36, 0.29, 0);
+      const bandR = new THREE.Mesh(chestBandGeo, chestGoldMat);
+      bandR.position.set(0.36, 0.29, 0);
+
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, 0.55, -0.36);
+      const lid = new THREE.Mesh(chestLidGeo, chestGoldMat);
+      lid.position.set(0, 0, 0.36);
+      lid.castShadow = true;
+      lidPivot.add(lid);
+
+      const glowMat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const glowMesh = new THREE.Mesh(chestGlowGeo, glowMat);
+      glowMesh.rotation.x = -Math.PI / 2;
+      glowMesh.position.y = 0.04;
+      disposables.materials.push(glowMat);
+
+      group.add(base, bandL, bandR, lidPivot, glowMesh);
+      worldGroup.add(group);
+
+      chests.push({
+        uid: idx + 1,
+        x: cc.x,
+        y: cc.y,
+        z: cc.z,
+        yaw: cc.yaw,
+        opened: false,
+        openProgress: 0,
+        group,
+        lidPivot,
+        glowMesh,
+      });
     });
-  });
+  }
 
   const isClearForProp = (x: number, z: number, minHouseDist = 3.0): boolean => {
     if (getRoadFactor(x, z) > 0.14) return false;
@@ -3543,29 +3877,31 @@ export function buildWorld(seed: number): WorldData {
     { x: 230, z: 292, id: 'thunder_shotgun', rarity: 'rare' },
     { x: -30, z: 130, id: 'bolt_carbine', rarity: 'rare' },
   ];
-  for (const cw of curatedWeapons) {
-    let wy = getTerrainHeight(cw.x, cw.z);
-    for (const slab of floorSlabs) {
-      if (cw.x >= slab.minX && cw.x <= slab.maxX && cw.z >= slab.minZ && cw.z <= slab.maxZ) {
-        wy = Math.max(wy, slab.topY);
+  if (!airOnly) {
+    for (const cw of curatedWeapons) {
+      let wy = getTerrainHeight(cw.x, cw.z);
+      for (const slab of floorSlabs) {
+        if (cw.x >= slab.minX && cw.x <= slab.maxX && cw.z >= slab.minZ && cw.z <= slab.maxZ) {
+          wy = Math.max(wy, slab.topY);
+        }
       }
+      const mesh = createLootMesh('weapon', cw.id, cw.rarity);
+      mesh.position.set(cw.x, wy, cw.z);
+      worldGroup.add(mesh);
+      lootPickups.push({
+        uid: nextLootId++,
+        type: 'weapon',
+        weaponId: cw.id,
+        rarity: cw.rarity,
+        amount: 1,
+        x: cw.x,
+        y: wy,
+        z: cw.z,
+        mesh,
+        collected: false,
+        spawnTime: 0,
+      });
     }
-    const mesh = createLootMesh('weapon', cw.id, cw.rarity);
-    mesh.position.set(cw.x, wy, cw.z);
-    worldGroup.add(mesh);
-    lootPickups.push({
-      uid: nextLootId++,
-      type: 'weapon',
-      weaponId: cw.id,
-      rarity: cw.rarity,
-      amount: 1,
-      x: cw.x,
-      y: wy,
-      z: cw.z,
-      mesh,
-      collected: false,
-      spawnTime: 0,
-    });
   }
 
   // Extra fuel cans near Airport, Military Base, Bourg-Soleil, Port-Écume, Quartier Central & Ferme du Val
@@ -3597,10 +3933,11 @@ export function buildWorld(seed: number): WorldData {
     });
   }
 
-  for (let i = 0; i < 118; i++) {
+  const randomLootCount = airOnly ? 24 : 118;
+  for (let i = 0; i < randomLootCount; i++) {
     let lx = 0;
     let lz = 0;
-    if (i < 60) {
+    if (i < (airOnly ? 12 : 60)) {
       const poi = POIS[i % POIS.length];
       const ang = rng() * Math.PI * 2;
       const d = 6 + rng() * (poi.radius * 0.62);
@@ -3628,7 +3965,18 @@ export function buildWorld(seed: number): WorldData {
     let rarity: Rarity | undefined;
     let amount = 1;
 
-    if (roll < 0.52) {
+    if (airOnly) {
+      if (roll < 0.45) {
+        type = 'fuel_can';
+        amount = 1;
+      } else if (roll < 0.72) {
+        type = 'shield';
+        amount = 35;
+      } else {
+        type = 'medkit';
+        amount = 40;
+      }
+    } else if (roll < 0.52) {
       type = 'weapon';
       weaponId = WEAPON_IDS[Math.floor(rng() * WEAPON_IDS.length)];
       rarity = rarities[Math.floor(rng() * rarities.length)];

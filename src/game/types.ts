@@ -2,6 +2,30 @@ import type * as THREE from 'three';
 
 export type GamePhase = 'menu' | 'playing' | 'paused' | 'victory' | 'defeat';
 
+export type GameMode = 'battle_royale' | 'air_combat';
+
+export interface GameModeMeta {
+  id: GameMode;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const GAME_MODES: GameModeMeta[] = [
+  {
+    id: 'battle_royale',
+    label: 'Battle Royale',
+    shortLabel: 'Battle Royale',
+    description: 'Île complète : bus volant, coffres, voitures, F1, hélicos, bateaux et avions.',
+  },
+  {
+    id: 'air_combat',
+    label: 'Avions uniquement',
+    shortLabel: 'Avions seuls',
+    description: 'Ciel infini, nuages, morceaux de terre flottants et avions uniquement — aucune carte au sol.',
+  },
+];
+
 export type GraphicsQuality = 'imac_optimized' | 'high';
 
 export type BotCountOption = 0 | 25 | 50 | 75 | 100 | 200;
@@ -257,6 +281,28 @@ export interface VehicleEntity {
   engineOff: boolean;
   occupantBotId: number | null;
   destroyed: boolean;
+  cockpitHideParts?: THREE.Object3D[];
+}
+
+export interface AirCockpitTargetBlip {
+  uid: number;
+  screenX: number; // 0..1
+  screenY: number; // 0..1
+  distMeters: number;
+  isLockTarget: boolean;
+  hpRatio: number;
+}
+
+export interface AirCockpitHudState {
+  rollRad: number;
+  pitchRad: number;
+  lockTargetUid: number | null;
+  lockSeconds: number;
+  lockRequiredSeconds: number;
+  isLocked: boolean;
+  missileCooldownSec: number;
+  missileMaxCooldownSec: number;
+  targets: AirCockpitTargetBlip[];
 }
 
 export interface LastMatchResult {
@@ -266,6 +312,7 @@ export interface LastMatchResult {
 
 export interface HudSnapshot {
   phase: GamePhase;
+  gameMode: GameMode;
   hp: number;
   maxHp: number;
   shield: number;
@@ -318,6 +365,7 @@ export interface HudSnapshot {
   isRefueling: boolean;
   gasStationName: string | null;
   characterSkin: CharacterSkinId;
+  airCockpit: AirCockpitHudState | null;
   lastMatchResult: LastMatchResult | null;
   stats: MatchStats | null;
 }

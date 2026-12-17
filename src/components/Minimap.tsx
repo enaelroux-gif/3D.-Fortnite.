@@ -13,7 +13,7 @@ import {
   ROAD_SEGMENTS,
   ROUNDABOUTS,
 } from '../game/terrain';
-import type { PlayerDropState, StormState } from '../game/types';
+import type { GameMode, PlayerDropState, StormState } from '../game/types';
 
 interface MinimapProps {
   playerX: number;
@@ -22,6 +22,7 @@ interface MinimapProps {
   storm: StormState;
   dropState?: PlayerDropState;
   busLine?: { startX: number; startZ: number; endX: number; endZ: number } | null;
+  gameMode?: GameMode;
 }
 
 const MAP_SIZE = 156;
@@ -33,6 +34,7 @@ export function Minimap({
   storm,
   dropState = 'ground',
   busLine = null,
+  gameMode = 'battle_royale',
 }: MinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -47,19 +49,69 @@ export function Minimap({
       y: ((wz / MINIMAP_WORLD_SPAN) + 0.5) * MAP_SIZE,
     });
     const scaleR = MAP_SIZE / MINIMAP_WORLD_SPAN;
+    const airOnly = gameMode === 'air_combat';
 
-    // Ocean background
-    ctx.fillStyle = '#0c4a6e';
-    ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+    if (airOnly) {
+      // Sky & clouds aerial radar background (no ground map)
+      const skyGrad = ctx.createRadialGradient(
+        MAP_SIZE * 0.5,
+        MAP_SIZE * 0.5,
+        10,
+        MAP_SIZE * 0.5,
+        MAP_SIZE * 0.5,
+        MAP_SIZE * 0.72,
+      );
+      skyGrad.addColorStop(0, '#1e6091');
+      skyGrad.addColorStop(0.55, '#0c4a6e');
+      skyGrad.addColorStop(1, '#082f49');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
 
-    // Island landmass (1.8x coast radius ~ 682m)
-    ctx.fillStyle = '#2d5a34';
-    ctx.beginPath();
-    ctx.arc(MAP_SIZE / 2, MAP_SIZE / 2, 684 * scaleR, 0, Math.PI * 2);
-    ctx.fill();
+      // Soft stylized cloud puffs
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.14)';
+      const cloudSpots = [
+        [32, 34, 15],
+        [44, 30, 11],
+        [118, 42, 16],
+        [128, 48, 11],
+        [42, 118, 17],
+        [110, 122, 14],
+      ];
+      for (const [cx, cy, cr] of cloudSpots) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-    // Biome regions clipped to island
-    ctx.save();
+      // Subtle radar range rings & crosshairs
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.2)';
+      ctx.lineWidth = 0.8;
+      for (const r of [24, 48, 70]) {
+        ctx.beginPath();
+        ctx.arc(MAP_SIZE / 2, MAP_SIZE / 2, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(MAP_SIZE / 2, 4);
+      ctx.lineTo(MAP_SIZE / 2, MAP_SIZE - 4);
+      ctx.moveTo(4, MAP_SIZE / 2);
+      ctx.lineTo(MAP_SIZE - 4, MAP_SIZE / 2);
+      ctx.stroke();
+    } else {
+      // Ocean background
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+
+      // Island landmass (1.8x coast radius ~ 682m)
+      ctx.fillStyle = '#2d5a34';
+      ctx.beginPath();
+      ctx.arc(MAP_SIZE / 2, MAP_SIZE / 2, 684 * scaleR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (!airOnly) {
+      // Biome regions clipped to island
+      ctx.save();
     ctx.beginPath();
     ctx.arc(MAP_SIZE / 2, MAP_SIZE / 2, 676 * scaleR, 0, Math.PI * 2);
     ctx.clip();
@@ -210,11 +262,12 @@ export function Minimap({
       ctx.strokeRect(gp.x - 2.1, gp.y - 2.1, 4.2, 4.2);
     }
 
-    // POI markers
-    ctx.fillStyle = '#f8fafc';
-    for (const poi of POIS) {
-      const p = toMap(poi.x, poi.z);
-      ctx.fillRect(p.x - 1.3, p.y - 1.3, 2.6, 2.6);
+      // POI markers
+      ctx.fillStyle = '#f8fafc';
+      for (const poi of POIS) {
+        const p = toMap(poi.x, poi.z);
+        ctx.fillRect(p.x - 1.3, p.y - 1.3, 2.6, 2.6);
+      }
     }
 
     // Battle Bus flight trajectory line
@@ -287,7 +340,7 @@ export function Minimap({
       ctx.stroke();
     }
     ctx.restore();
-  }, [playerX, playerZ, playerYaw, storm, dropState, busLine]);
+  }, [playerX, playerZ, playerYaw, storm, dropState, busLine, gameMode]);
 
   return (
     <canvas

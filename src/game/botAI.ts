@@ -20,7 +20,9 @@ import {
   WATER_LEVEL,
 } from './terrain';
 import type {
+  AirplaneVariant,
   ChestEntity,
+  GameMode,
   LootPickup,
   PlayerDropState,
   Rarity,
@@ -29,6 +31,7 @@ import type {
   WeaponId,
   WeaponSlot,
 } from './types';
+import { createAirplaneEntity } from './vehicles';
 import { createWeaponSlot, getWeaponScore, WEAPON_SPECS } from './weapons';
 import type { WorldData } from './worldBuilder';
 
@@ -194,10 +197,19 @@ export function spawnBots(
   scene: THREE.Scene,
   world: WorldData,
   busRoute?: BusRoute,
+  gameMode: GameMode = 'battle_royale',
 ): BotEntity[] {
   const bots: BotEntity[] = [];
   const starterWeapons: WeaponId[] = ['pulse_pistol', 'pulse_pistol', 'nova_smg', 'cyclone_ar'];
   const starterRarities: Rarity[] = ['common', 'common', 'uncommon'];
+  const airOnly = gameMode === 'air_combat';
+  const airVariants: AirplaneVariant[] = ['jet_blue', 'jet_red', 'bush_gold'];
+  let nextAirBotPlaneUid = 1000;
+  for (let vi = 0; vi < world.vehicles.length; vi++) {
+    if (world.vehicles[vi].uid >= nextAirBotPlaneUid) {
+      nextAirBotPlaneUid = world.vehicles[vi].uid + 1;
+    }
+  }
 
   const busDx = busRoute ? busRoute.endX - busRoute.startX : 0;
   const busDz = busRoute ? busRoute.endZ - busRoute.startZ : 1;
@@ -208,35 +220,37 @@ export function spawnBots(
     let sz = 0;
     let sy = 3;
 
-    for (let attempt = 0; attempt < 60; attempt++) {
-      if (i < Math.min(Math.round(count * 0.55), count) && attempt < 25) {
-        const poi = POIS[i % POIS.length];
-        const ang = Math.random() * Math.PI * 2;
-        const r = 16 + Math.random() * (poi.radius + 18);
-        sx = poi.x + Math.cos(ang) * r;
-        sz = poi.z + Math.sin(ang) * r;
-      } else {
-        const ang = Math.random() * Math.PI * 2;
-        const r = 32 + Math.sqrt(Math.random()) * 605;
-        sx = Math.cos(ang) * r;
-        sz = Math.sin(ang) * r;
-      }
-
-      if (playerSpawnX > -9000 && Math.hypot(sx - playerSpawnX, sz - playerSpawnZ) < 46) continue;
-      const h = getTerrainHeight(sx, sz);
-      if (h < 1.5 || getInlandWaterInfo(sx, sz).waterDepthFactor > 0.08) continue;
-
-      let insideWall = false;
-      for (const b of world.boxColliders) {
-        if (sx >= b.minX - 1.0 && sx <= b.maxX + 1.0 && sz >= b.minZ - 1.0 && sz <= b.maxZ + 1.0) {
-          insideWall = true;
-          break;
+    if (!airOnly) {
+      for (let attempt = 0; attempt < 60; attempt++) {
+        if (i < Math.min(Math.round(count * 0.55), count) && attempt < 25) {
+          const poi = POIS[i % POIS.length];
+          const ang = Math.random() * Math.PI * 2;
+          const r = 16 + Math.random() * (poi.radius + 18);
+          sx = poi.x + Math.cos(ang) * r;
+          sz = poi.z + Math.sin(ang) * r;
+        } else {
+          const ang = Math.random() * Math.PI * 2;
+          const r = 32 + Math.sqrt(Math.random()) * 605;
+          sx = Math.cos(ang) * r;
+          sz = Math.sin(ang) * r;
         }
-      }
-      if (insideWall) continue;
 
-      sy = getWalkableGroundY(sx, sz, h + 1, world.floorSlabs);
-      break;
+        if (playerSpawnX > -9000 && Math.hypot(sx - playerSpawnX, sz - playerSpawnZ) < 46) continue;
+        const h = getTerrainHeight(sx, sz);
+        if (h < 1.5 || getInlandWaterInfo(sx, sz).waterDepthFactor > 0.08) continue;
+
+        let insideWall = false;
+        for (const b of world.boxColliders) {
+          if (sx >= b.minX - 1.0 && sx <= b.maxX + 1.0 && sz >= b.minZ - 1.0 && sz <= b.maxZ + 1.0) {
+            insideWall = true;
+            break;
+          }
+        }
+        if (insideWall) continue;
+
+        sy = getWalkableGroundY(sx, sz, h + 1, world.floorSlabs);
+        break;
+      }
     }
 
     const wId = starterWeapons[i % starterWeapons.length];
@@ -251,8 +265,79 @@ export function spawnBots(
     let startZ = sz;
     let initialDropState: PlayerDropState = 'ground';
     let busJumpProgress = 0;
+    let initialVehicleUid: number | null = null;
+    let initYaw = Math.random() * Math.PI * 2;
+    let initGoalX = 0;
+    let initGoalZ = 0;
 
-    if (busRoute) {
+    if (airOnly) {
+      // Spawn each bot directly piloting a fighter jet in open sky clear of floating earth chunks
+      let ax = 0;
+      let az = 0;
+      const ay = 46 + (i % 6) * 14;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const ringFrac = (i + Math.random() * 0.7) / Math.max(1, count);
+        const angle = ringFrac * Math.PI * 2 * 3 + attempt * 0.75;
+        const rad = 165 + ((i * 73) % 375);
+        ax = Math.cos(angle) * rad;
+        az = Math.sin(angle) * rad;
+        if (
+          playerSpawnX > -9000 &&
+          Math.hypot(ax - playerSpawnX, az - playerSpawnZ) < 85
+        ) {
+          continue;
+        }
+        let insideChunk = false;
+        for (let bi = 0; bi < world.boxColliders.length; bi++) {
+          const b = world.boxColliders[bi];
+          if (
+            ay + 5 >= b.minY &&
+            ay - 5 <= b.maxY &&
+            ax >= b.minX - 10 &&
+            ax <= b.maxX + 10 &&
+            az >= b.minZ - 10 &&
+            az <= b.maxZ + 10
+          ) {
+            insideChunk = true;
+            break;
+          }
+        }
+        if (!insideChunk) break;
+      }
+      const ayaw = Math.atan2(-ax, -az) + (Math.random() - 0.5) * 1.1;
+      const variant = airVariants[i % airVariants.length];
+      const plane = createAirplaneEntity(
+        nextAirBotPlaneUid++,
+        ax,
+        ay,
+        az,
+        ayaw,
+        variant,
+        world.disposables.materials,
+        false,
+      );
+      plane.airborne = true;
+      plane.speed = 32 + (i % 5) * 1.4;
+      plane.hp = 360;
+      plane.maxHp = 360;
+      plane.fuel = 240;
+      plane.maxFuel = 240;
+      plane.occupantBotId = i + 1;
+      world.worldGroup.add(plane.group);
+      world.vehicles.push(plane);
+
+      initialVehicleUid = plane.uid;
+      startX = ax;
+      startY = ay + 0.5;
+      startZ = az;
+      initYaw = ayaw;
+      rig.root.visible = false;
+
+      const gAng = Math.random() * Math.PI * 2;
+      const gRad = 80 + Math.random() * 340;
+      initGoalX = Math.cos(gAng) * gRad;
+      initGoalZ = Math.sin(gAng) * gRad;
+    } else if (busRoute) {
       initialDropState = 'bus';
       startX = busRoute.startX;
       startY = 112;
@@ -283,8 +368,8 @@ export function spawnBots(
       alive: true,
       pos: new THREE.Vector3(startX, startY, startZ),
       velY: 0,
-      yaw: Math.random() * Math.PI * 2,
-      grounded: initialDropState === 'ground',
+      yaw: initYaw,
+      grounded: initialDropState === 'ground' && !airOnly,
       hp: 100,
       maxHp: 100,
       shield: Math.random() < 0.3 ? 25 : 0,
@@ -317,11 +402,11 @@ export function spawnBots(
       dropLandX: sx,
       dropLandZ: sz,
       gliderGroup,
-      vehicleUid: null,
+      vehicleUid: initialVehicleUid,
       vehicleCooldown: 2 + Math.random() * 5,
       targetVehicleUid: null,
-      vehicleGoalX: 0,
-      vehicleGoalZ: 0,
+      vehicleGoalX: initGoalX,
+      vehicleGoalZ: initGoalZ,
     });
   }
 
@@ -331,6 +416,7 @@ export function spawnBots(
 export interface BotUpdateContext {
   dt: number;
   elapsed: number;
+  gameMode?: GameMode;
   playerAlive: boolean;
   playerPos: THREE.Vector3;
   cameraPos: THREE.Vector3;
@@ -355,10 +441,15 @@ const _botVehPosTmp = new THREE.Vector3();
 function isVehicleAllowedForBot(
   v: VehicleEntity,
   activeVehicle: VehicleEntity | null,
+  gameMode: GameMode = 'battle_royale',
 ): boolean {
   if (v.destroyed || v === activeVehicle || v.occupantBotId !== null) return false;
-  // STRICT RULE: Bots may ONLY enter cars, boats, and airplanes — NEVER helicopters
-  if (v.kind !== 'car' && v.kind !== 'boat' && v.kind !== 'airplane') return false;
+  if (gameMode === 'air_combat') {
+    if (v.kind !== 'airplane') return false;
+  } else {
+    // STRICT RULE: Bots may ONLY enter cars, boats, and airplanes — NEVER helicopters
+    if (v.kind !== 'car' && v.kind !== 'boat' && v.kind !== 'airplane') return false;
+  }
   if (v.hp < 150 || v.fuel < 18) return false;
   return true;
 }
@@ -470,12 +561,30 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
   }
 
   // Refresh strategic vehicle waypoint or combat target every ~0.35s
+  const airOnly = ctx.gameMode === 'air_combat';
   if (bot.thinkTimer <= 0) {
     bot.thinkTimer = 0.28 + Math.random() * 0.2;
     const distStorm = Math.hypot(v.x - storm.currentCenterX, v.z - storm.currentCenterZ);
     if (distStorm > storm.currentRadius * 0.85) {
       bot.vehicleGoalX = storm.nextCenterX + (Math.random() - 0.5) * 35;
       bot.vehicleGoalZ = storm.nextCenterZ + (Math.random() - 0.5) * 35;
+    } else if (airOnly && v.kind === 'airplane') {
+      const dogTarget = findNearestCandidate(bot, 380, playerAlive, playerPos, bots);
+      const dogPos = dogTarget !== null ? getTargetPosition(dogTarget, playerAlive, playerPos, bots) : null;
+      if (dogPos) {
+        const offsetAng = bot.strafeDir * 0.45;
+        const dxT = dogPos.x - v.x;
+        const dzT = dogPos.z - v.z;
+        const distT = Math.hypot(dxT, dzT) || 1;
+        const targetRad = Math.min(distT, 95);
+        bot.vehicleGoalX = dogPos.x + (Math.cos(offsetAng) * dzT / distT) * 28 * bot.strafeDir;
+        bot.vehicleGoalZ = dogPos.z - (Math.sin(offsetAng) * dxT / distT) * (targetRad * 0.18);
+      } else if (Math.hypot(bot.vehicleGoalX - v.x, bot.vehicleGoalZ - v.z) < 34) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = Math.random() * Math.max(45, storm.currentRadius * 0.72);
+        bot.vehicleGoalX = storm.currentCenterX + Math.cos(ang) * rad;
+        bot.vehicleGoalZ = storm.currentCenterZ + Math.sin(ang) * rad;
+      }
     } else if (Math.hypot(bot.vehicleGoalX - v.x, bot.vehicleGoalZ - v.z) < 28) {
       const ang = Math.random() * Math.PI * 2;
       const rad = Math.random() * Math.max(45, storm.currentRadius * 0.72);
@@ -484,8 +593,8 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
     }
   }
 
-  // Force exit if critically damaged or almost out of fuel
-  if (v.hp < 120 || v.fuel <= 5) {
+  // Force exit if critically damaged or almost out of fuel (never bail out when sky-only has no ground)
+  if (!airOnly && (v.hp < 120 || v.fuel <= 5)) {
     exitVehicleForBot(bot, v, world, storm);
     return;
   }
@@ -666,7 +775,7 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
       }
     }
   } else if (v.kind === 'airplane') {
-    if (storm.currentRadius < 95) {
+    if (!airOnly && storm.currentRadius < 95) {
       exitVehicleForBot(bot, v, world, storm);
       return;
     }
@@ -678,64 +787,96 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
     while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
     while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
 
-    const steer = THREE.MathUtils.clamp(yawDiff * 1.2, -1, 1);
-    v.speed = Math.min(41, v.speed + 16 * dt);
-    v.fuel = Math.max(0, v.fuel - 0.85 * dt);
-    v.yaw += steer * (v.airborne ? 1.05 : 1.2) * dt;
+    const steer = THREE.MathUtils.clamp(yawDiff * 1.25, -1, 1);
+    v.speed = Math.min(airOnly ? 44 : 41, v.speed + 16 * dt);
+    v.fuel = airOnly ? Math.max(30, v.fuel - 0.4 * dt) : Math.max(0, v.fuel - 0.85 * dt);
+    v.yaw += steer * (v.airborne ? (airOnly ? 1.18 : 1.05) : 1.2) * dt;
 
-    const gAtPlane = Math.max(0.8, getWalkableGroundY(v.x, v.z, v.y + 0.8, world.floorSlabs));
-    if (!v.airborne && v.speed > 21) {
+    const gAtPlane = airOnly
+      ? 24
+      : Math.max(0.8, getWalkableGroundY(v.x, v.z, v.y + 0.8, world.floorSlabs));
+    if (!v.airborne && (airOnly || v.speed > 21)) {
       v.airborne = true;
       v.pitch = 0.22;
-      v.y = gAtPlane + 0.5;
+      if (!airOnly) v.y = gAtPlane + 0.5;
     }
 
     if (v.airborne) {
-      const lookAheadTerrain = Math.max(
-        getTerrainHeight(v.x + Math.sin(v.yaw) * 42, v.z + Math.cos(v.yaw) * 42),
-        gAtPlane,
-      );
-      const cruiseAlt = Math.min(125, Math.max(46, lookAheadTerrain + 38));
+      const lookAheadTerrain = airOnly
+        ? 22
+        : Math.max(
+            getTerrainHeight(v.x + Math.sin(v.yaw) * 42, v.z + Math.cos(v.yaw) * 42),
+            gAtPlane,
+          );
+      const airTarget = findNearestCandidate(bot, airOnly ? 290 : 210, playerAlive, playerPos, bots);
+      const airTargetPos =
+        airTarget !== null ? getTargetPosition(airTarget, playerAlive, playerPos, bots) : null;
+      const desiredCruise =
+        airOnly && airTargetPos
+          ? THREE.MathUtils.clamp(airTargetPos.y + 4, 34, 140)
+          : airOnly
+            ? 50 + (bot.id % 6) * 14
+            : 46;
+      const cruiseAlt = airOnly
+        ? THREE.MathUtils.clamp(desiredCruise, 30, 142)
+        : Math.min(138, Math.max(desiredCruise, lookAheadTerrain + 36));
       const altErr = cruiseAlt - v.y;
-      const targetPitch = THREE.MathUtils.clamp(altErr * 0.025, -0.22, 0.36);
-      v.pitch = THREE.MathUtils.damp(v.pitch, targetPitch, 3.5, dt);
-      v.roll = THREE.MathUtils.damp(v.roll, -steer * 0.44, 4.5, dt);
+      const targetPitch = THREE.MathUtils.clamp(altErr * 0.028, -0.26, 0.38);
+      v.pitch = THREE.MathUtils.damp(v.pitch, targetPitch, 3.8, dt);
+      v.roll = THREE.MathUtils.damp(v.roll, -steer * 0.46, 4.5, dt);
 
       const hSpd = v.speed * Math.cos(v.pitch);
       const vSpd = v.speed * Math.sin(v.pitch);
-      v.x = THREE.MathUtils.clamp(v.x + Math.sin(v.yaw) * hSpd * dt, -715, 715);
-      v.z = THREE.MathUtils.clamp(v.z + Math.cos(v.yaw) * hSpd * dt, -715, 715);
-      v.y = Math.max(Math.max(2.5, gAtPlane + 2.5), Math.min(150, v.y + vSpd * dt));
+      const minAlt = airOnly ? 22 : Math.max(2.5, gAtPlane + 2.5);
+      _botVehPosTmp.set(
+        THREE.MathUtils.clamp(v.x + Math.sin(v.yaw) * hSpd * dt, -715, 715),
+        Math.max(minAlt, Math.min(155, v.y + vSpd * dt)),
+        THREE.MathUtils.clamp(v.z + Math.cos(v.yaw) * hSpd * dt, -715, 715),
+      );
+      if (airOnly) {
+        const hitChunk = resolveHorizontalCollisions(
+          _botVehPosTmp,
+          2.6,
+          3.8,
+          world.boxColliders,
+          world.cylinderColliders,
+        );
+        if (hitChunk) {
+          v.yaw += bot.strafeDir * 1.45 * dt * 8;
+          v.pitch = Math.max(v.pitch, 0.24);
+          _botVehPosTmp.y = Math.min(155, _botVehPosTmp.y + 1.2);
+        }
+      }
+      v.x = _botVehPosTmp.x;
+      v.y = _botVehPosTmp.y;
+      v.z = _botVehPosTmp.z;
 
-      // Ground strafing with twin 20mm wing cannons when enemy lies inside forward dive cone
-      const airTarget = findNearestCandidate(bot, 210, playerAlive, playerPos, bots);
-      if (airTarget !== null && v.gunCooldown <= 0) {
-        const tPos = getTargetPosition(airTarget, playerAlive, playerPos, bots);
-        if (tPos) {
-          const tx = tPos.x - v.x;
-          const ty = tPos.y + 1.0 - v.y;
-          const tz = tPos.z - v.z;
-          const tDist = Math.hypot(tx, ty, tz) || 1;
-          const dotFwd =
-            (tx * Math.sin(v.yaw) + tz * Math.cos(v.yaw)) / Math.max(1, Math.hypot(tx, tz));
-          if (
-            dotFwd > 0.65 &&
-            v.y > tPos.y + 8 &&
-            tDist < 210 &&
-            hasLineOfSight(
-              v.x,
-              v.y - 0.5,
-              v.z,
-              tPos.x,
-              tPos.y + 1.1,
-              tPos.z,
-              world.boxColliders,
-              world.cylinderColliders,
-            )
-          ) {
-            v.gunCooldown = 0.24 + Math.random() * 0.14;
-            ctx.onBotVehicleFire(v, bot, tPos);
-          }
+      // Air-to-air dogfighting & ground strafing with twin 20mm wing cannons
+      if (airTargetPos && v.gunCooldown <= 0) {
+        const tx = airTargetPos.x - v.x;
+        const ty = airTargetPos.y + 1.0 - v.y;
+        const tz = airTargetPos.z - v.z;
+        const tDist = Math.hypot(tx, ty, tz) || 1;
+        const dotFwd =
+          (tx * Math.sin(v.yaw) + tz * Math.cos(v.yaw)) / Math.max(1, Math.hypot(tx, tz));
+        const inAirToAirCone = Math.abs(ty) < 62 && dotFwd > 0.78 && tDist < 265;
+        const inStrafeCone = !airOnly && dotFwd > 0.65 && v.y > airTargetPos.y + 8 && tDist < 210;
+        if (
+          (inAirToAirCone || inStrafeCone) &&
+          hasLineOfSight(
+            v.x,
+            v.y - 0.5,
+            v.z,
+            airTargetPos.x,
+            airTargetPos.y + 1.1,
+            airTargetPos.z,
+            world.boxColliders,
+            world.cylinderColliders,
+            !airOnly,
+          )
+        ) {
+          v.gunCooldown = airOnly ? 0.21 + Math.random() * 0.16 : 0.24 + Math.random() * 0.14;
+          ctx.onBotVehicleFire(v, bot, airTargetPos);
         }
       }
     } else {
@@ -1353,11 +1494,11 @@ function thinkForBot(bot: BotEntity, ctx: BotUpdateContext) {
   }
 
   // 4B. Seek & board an allowed unoccupied vehicle (car, boat, or airplane — NEVER helicopter)
-  if (bot.vehicleCooldown <= 0 && storm.currentRadius >= 85) {
+  if (bot.vehicleCooldown <= 0 && (ctx.gameMode === 'air_combat' || storm.currentRadius >= 85)) {
     // Opportunistic immediate boarding if right next to an allowed vehicle
     for (let vIdx = 0; vIdx < world.vehicles.length; vIdx++) {
       const v = world.vehicles[vIdx];
-      if (!isVehicleAllowedForBot(v, ctx.activeVehicle)) continue;
+      if (!isVehicleAllowedForBot(v, ctx.activeVehicle, ctx.gameMode)) continue;
       const reach = v.kind === 'car' ? 4.4 : v.kind === 'boat' ? 7.0 : 6.2;
       const dv = Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z);
       if (dv < reach && Math.abs(v.y - bot.pos.y) < 4.2) {
@@ -1369,7 +1510,7 @@ function thinkForBot(bot: BotEntity, ctx: BotUpdateContext) {
     // Track already-targeted vehicle or pick a nearby allowed one
     if (bot.targetVehicleUid !== null) {
       const tv = getVehicleByUid(world.vehicles, bot.targetVehicleUid);
-      if (tv && isVehicleAllowedForBot(tv, ctx.activeVehicle)) {
+      if (tv && isVehicleAllowedForBot(tv, ctx.activeVehicle, ctx.gameMode)) {
         const dv = Math.hypot(tv.x - bot.pos.x, tv.z - bot.pos.z);
         if (dv < 85) {
           bot.mode = 'roam';
@@ -1387,7 +1528,7 @@ function thinkForBot(bot: BotEntity, ctx: BotUpdateContext) {
       let bestDist = 68;
       for (let vIdx = 0; vIdx < world.vehicles.length; vIdx++) {
         const v = world.vehicles[vIdx];
-        if (!isVehicleAllowedForBot(v, ctx.activeVehicle)) continue;
+        if (!isVehicleAllowedForBot(v, ctx.activeVehicle, ctx.gameMode)) continue;
         // Skip boats moored too far from walkable shore for land bots
         if (v.kind === 'boat' && getTerrainHeight(v.x, v.z) < -2.6) continue;
         const dv = Math.hypot(v.x - bot.pos.x, v.z - bot.pos.z);
