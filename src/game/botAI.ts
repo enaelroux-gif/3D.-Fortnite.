@@ -164,10 +164,52 @@ export interface BotEntity {
   dropLandZ: number;
   gliderGroup: THREE.Group;
   vehicleUid: number | null;
+  vehicleRef?: VehicleEntity | null;
   vehicleCooldown: number;
   targetVehicleUid: number | null;
   vehicleGoalX: number;
   vehicleGoalZ: number;
+}
+
+let sharedAirStubRig: CharacterRig | null = null;
+function getSharedAirStubRig(): CharacterRig {
+  if (sharedAirStubRig) return sharedAirStubRig;
+  const g = new THREE.Group();
+  g.visible = false;
+  const m = new THREE.Mesh();
+  m.visible = false;
+  sharedAirStubRig = {
+    root: g,
+    hipsPivot: g,
+    spinePivot: g,
+    headPivot: g,
+    leftHipPivot: g,
+    leftKneePivot: g,
+    leftAnklePivot: g,
+    rightHipPivot: g,
+    rightKneePivot: g,
+    rightAnklePivot: g,
+    leftShoulderPivot: g,
+    leftElbowPivot: g,
+    rightShoulderPivot: g,
+    rightElbowPivot: g,
+    weaponGroup: g,
+    weaponBarrelMesh: m,
+    weaponStockMesh: m,
+    weaponPumpMesh: m,
+    weaponSniperOpticMesh: m,
+    muzzleFlashMesh: m,
+    contactShadow: m,
+    crouchBlend: 0,
+    aimBlend: 0,
+    airBlend: 0,
+    runBlend: 0,
+    landBounce: 0,
+    wasGrounded: true,
+    muzzleFlashTimer: 0,
+    muzzleRoll: 0,
+  };
+  return sharedAirStubRig;
 }
 
 export interface BotShotEvent {
@@ -198,12 +240,21 @@ export function spawnBots(
   world: WorldData,
   busRoute?: BusRoute,
   gameMode: GameMode = 'battle_royale',
+  mapScale = 1,
 ): BotEntity[] {
   const bots: BotEntity[] = [];
   const starterWeapons: WeaponId[] = ['pulse_pistol', 'pulse_pistol', 'nova_smg', 'cyclone_ar'];
   const starterRarities: Rarity[] = ['common', 'common', 'uncommon'];
   const airOnly = gameMode === 'air_combat';
-  const airVariants: AirplaneVariant[] = ['jet_blue', 'jet_red', 'bush_gold'];
+  const scale = airOnly ? Math.max(1, mapScale) : 1;
+  const lightweightAirplanes = airOnly && count >= 200;
+  const airVariants: AirplaneVariant[] = [
+    'jet_blue',
+    'jet_red',
+    'bush_gold',
+    'stealth_black',
+    'interceptor_emerald',
+  ];
   let nextAirBotPlaneUid = 1000;
   for (let vi = 0; vi < world.vehicles.length; vi++) {
     if (world.vehicles[vi].uid >= nextAirBotPlaneUid) {
@@ -255,10 +306,12 @@ export function spawnBots(
 
     const wId = starterWeapons[i % starterWeapons.length];
     const rar = starterRarities[i % starterRarities.length];
-    const rig = createCharacterRig(false, i);
-    const gliderGroup = createBotGliderMesh(i);
-    rig.root.add(gliderGroup);
-    setRigWeaponVisual(rig, wId);
+    const rig = airOnly ? getSharedAirStubRig() : createCharacterRig(false, i);
+    const gliderGroup = airOnly ? new THREE.Group() : createBotGliderMesh(i);
+    if (!airOnly) {
+      rig.root.add(gliderGroup);
+      setRigWeaponVisual(rig, wId);
+    }
 
     let startX = sx;
     let startY = sy;
@@ -266,6 +319,7 @@ export function spawnBots(
     let initialDropState: PlayerDropState = 'ground';
     let busJumpProgress = 0;
     let initialVehicleUid: number | null = null;
+    let initialVehicleRef: VehicleEntity | null = null;
     let initYaw = Math.random() * Math.PI * 2;
     let initGoalX = 0;
     let initGoalZ = 0;
@@ -274,16 +328,17 @@ export function spawnBots(
       // Spawn each bot directly piloting a fighter jet in open sky clear of floating earth chunks
       let ax = 0;
       let az = 0;
-      const ay = 46 + (i % 6) * 14;
-      for (let attempt = 0; attempt < 40; attempt++) {
+      const ay = 40 + (i % 8) * 14;
+      const maxAttempts = count >= 400 ? 8 : 30;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const ringFrac = (i + Math.random() * 0.7) / Math.max(1, count);
-        const angle = ringFrac * Math.PI * 2 * 3 + attempt * 0.75;
-        const rad = 165 + ((i * 73) % 375);
+        const angle = ringFrac * Math.PI * 2 * 5 + attempt * 0.75;
+        const rad = (95 + ((i * 73 + attempt * 41) % 480)) * scale;
         ax = Math.cos(angle) * rad;
         az = Math.sin(angle) * rad;
         if (
           playerSpawnX > -9000 &&
-          Math.hypot(ax - playerSpawnX, az - playerSpawnZ) < 85
+          Math.hypot(ax - playerSpawnX, az - playerSpawnZ) < 95
         ) {
           continue;
         }
@@ -315,6 +370,7 @@ export function spawnBots(
         variant,
         world.disposables.materials,
         false,
+        lightweightAirplanes,
       );
       plane.airborne = true;
       plane.speed = 32 + (i % 5) * 1.4;
@@ -327,14 +383,14 @@ export function spawnBots(
       world.vehicles.push(plane);
 
       initialVehicleUid = plane.uid;
+      initialVehicleRef = plane;
       startX = ax;
       startY = ay + 0.5;
       startZ = az;
       initYaw = ayaw;
-      rig.root.visible = false;
 
       const gAng = Math.random() * Math.PI * 2;
-      const gRad = 80 + Math.random() * 340;
+      const gRad = (80 + Math.random() * 380) * scale;
       initGoalX = Math.cos(gAng) * gRad;
       initGoalZ = Math.sin(gAng) * gRad;
     } else if (busRoute) {
@@ -351,8 +407,10 @@ export function spawnBots(
       busJumpProgress = THREE.MathUtils.clamp(projT + jitterT, 0.06, 0.94);
     }
 
-    rig.root.position.set(startX, startY, startZ);
-    scene.add(rig.root);
+    if (!airOnly) {
+      rig.root.position.set(startX, startY, startZ);
+      scene.add(rig.root);
+    }
 
     // Give each bot an initial diverse POI or sector patrol destination
     const initPoi = POIS[(i * 3 + 1) % POIS.length];
@@ -403,6 +461,7 @@ export function spawnBots(
       dropLandZ: sz,
       gliderGroup,
       vehicleUid: initialVehicleUid,
+      vehicleRef: initialVehicleRef,
       vehicleCooldown: 2 + Math.random() * 5,
       targetVehicleUid: null,
       vehicleGoalX: initGoalX,
@@ -417,8 +476,10 @@ export interface BotUpdateContext {
   dt: number;
   elapsed: number;
   gameMode?: GameMode;
+  mapScale?: number;
   playerAlive: boolean;
   playerPos: THREE.Vector3;
+  playerVel?: THREE.Vector3;
   cameraPos: THREE.Vector3;
   storm: StormState;
   world: WorldData;
@@ -464,6 +525,7 @@ function getVehicleByUid(vehicles: VehicleEntity[], uid: number): VehicleEntity 
 function enterVehicleForBot(bot: BotEntity, v: VehicleEntity, storm: StormState) {
   if (v.kind === 'helicopter' || v.destroyed || v.occupantBotId !== null) return;
   bot.vehicleUid = v.uid;
+  bot.vehicleRef = v;
   bot.targetVehicleUid = null;
   v.occupantBotId = bot.id;
   v.engineOff = false;
@@ -485,6 +547,7 @@ function exitVehicleForBot(
   storm: StormState,
 ) {
   bot.vehicleUid = null;
+  bot.vehicleRef = null;
   if (v.occupantBotId === bot.id) {
     v.occupantBotId = null;
   }
@@ -560,28 +623,50 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
     bot.strafeTimer = 1.4 + Math.random() * 1.4;
   }
 
-  // Refresh strategic vehicle waypoint or combat target every ~0.35s
+  // Refresh strategic vehicle waypoint or combat target every ~0.35s (staggered at high bot counts)
   const airOnly = ctx.gameMode === 'air_combat';
+  const mapScale = airOnly ? Math.max(1, ctx.mapScale ?? 1) : 1;
+  const airClampBound = 715 * mapScale;
+  const maxAirAlt = airOnly && mapScale > 1 ? 210 : 155;
   if (bot.thinkTimer <= 0) {
-    bot.thinkTimer = 0.28 + Math.random() * 0.2;
+    bot.thinkTimer =
+      bots.length >= 350
+        ? 0.55 + Math.random() * 0.45
+        : bots.length >= 150
+          ? 0.38 + Math.random() * 0.25
+          : 0.28 + Math.random() * 0.2;
     const distStorm = Math.hypot(v.x - storm.currentCenterX, v.z - storm.currentCenterZ);
     if (distStorm > storm.currentRadius * 0.85) {
-      bot.vehicleGoalX = storm.nextCenterX + (Math.random() - 0.5) * 35;
-      bot.vehicleGoalZ = storm.nextCenterZ + (Math.random() - 0.5) * 35;
+      bot.vehicleGoalX = storm.nextCenterX + (Math.random() - 0.5) * 45 * mapScale;
+      bot.vehicleGoalZ = storm.nextCenterZ + (Math.random() - 0.5) * 45 * mapScale;
     } else if (airOnly && v.kind === 'airplane') {
-      const dogTarget = findNearestCandidate(bot, 380, playerAlive, playerPos, bots);
+      const dogTarget = findNearestCandidate(
+        bot,
+        mapScale > 1 ? 560 : 420,
+        playerAlive,
+        playerPos,
+        bots,
+      );
+      bot.targetId = dogTarget;
       const dogPos = dogTarget !== null ? getTargetPosition(dogTarget, playerAlive, playerPos, bots) : null;
       if (dogPos) {
-        const offsetAng = bot.strafeDir * 0.45;
         const dxT = dogPos.x - v.x;
         const dzT = dogPos.z - v.z;
         const distT = Math.hypot(dxT, dzT) || 1;
-        const targetRad = Math.min(distT, 95);
-        bot.vehicleGoalX = dogPos.x + (Math.cos(offsetAng) * dzT / distT) * 28 * bot.strafeDir;
-        bot.vehicleGoalZ = dogPos.z - (Math.sin(offsetAng) * dxT / distT) * (targetRad * 0.18);
-      } else if (Math.hypot(bot.vehicleGoalX - v.x, bot.vehicleGoalZ - v.z) < 34) {
+        if (distT < 42) {
+          // Break away slightly at very close range to avoid endless head-on collisions
+          const perpX = -dzT / distT;
+          const perpZ = dxT / distT;
+          bot.vehicleGoalX = dogPos.x + perpX * 36 * bot.strafeDir;
+          bot.vehicleGoalZ = dogPos.z + perpZ * 36 * bot.strafeDir;
+        } else {
+          // Align nose directly toward target intercept path
+          bot.vehicleGoalX = dogPos.x;
+          bot.vehicleGoalZ = dogPos.z;
+        }
+      } else if (Math.hypot(bot.vehicleGoalX - v.x, bot.vehicleGoalZ - v.z) < 42 * mapScale) {
         const ang = Math.random() * Math.PI * 2;
-        const rad = Math.random() * Math.max(45, storm.currentRadius * 0.72);
+        const rad = Math.random() * Math.max(45 * mapScale, storm.currentRadius * 0.72);
         bot.vehicleGoalX = storm.currentCenterX + Math.cos(ang) * rad;
         bot.vehicleGoalZ = storm.currentCenterZ + Math.sin(ang) * rad;
       }
@@ -808,17 +893,19 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
             getTerrainHeight(v.x + Math.sin(v.yaw) * 42, v.z + Math.cos(v.yaw) * 42),
             gAtPlane,
           );
-      const airTarget = findNearestCandidate(bot, airOnly ? 290 : 210, playerAlive, playerPos, bots);
+      const airTarget = airOnly
+        ? bot.targetId
+        : findNearestCandidate(bot, 210, playerAlive, playerPos, bots);
       const airTargetPos =
         airTarget !== null ? getTargetPosition(airTarget, playerAlive, playerPos, bots) : null;
       const desiredCruise =
         airOnly && airTargetPos
-          ? THREE.MathUtils.clamp(airTargetPos.y + 4, 34, 140)
+          ? THREE.MathUtils.clamp(airTargetPos.y + 4, 34, maxAirAlt - 15)
           : airOnly
-            ? 50 + (bot.id % 6) * 14
+            ? 50 + (bot.id % 8) * 14
             : 46;
       const cruiseAlt = airOnly
-        ? THREE.MathUtils.clamp(desiredCruise, 30, 142)
+        ? THREE.MathUtils.clamp(desiredCruise, 30, maxAirAlt - 12)
         : Math.min(138, Math.max(desiredCruise, lookAheadTerrain + 36));
       const altErr = cruiseAlt - v.y;
       const targetPitch = THREE.MathUtils.clamp(altErr * 0.028, -0.26, 0.38);
@@ -829,11 +916,11 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
       const vSpd = v.speed * Math.sin(v.pitch);
       const minAlt = airOnly ? 22 : Math.max(2.5, gAtPlane + 2.5);
       _botVehPosTmp.set(
-        THREE.MathUtils.clamp(v.x + Math.sin(v.yaw) * hSpd * dt, -715, 715),
-        Math.max(minAlt, Math.min(155, v.y + vSpd * dt)),
-        THREE.MathUtils.clamp(v.z + Math.cos(v.yaw) * hSpd * dt, -715, 715),
+        THREE.MathUtils.clamp(v.x + Math.sin(v.yaw) * hSpd * dt, -airClampBound, airClampBound),
+        Math.max(minAlt, Math.min(maxAirAlt, v.y + vSpd * dt)),
+        THREE.MathUtils.clamp(v.z + Math.cos(v.yaw) * hSpd * dt, -airClampBound, airClampBound),
       );
-      if (airOnly) {
+      if (airOnly && world.boxColliders.length > 0) {
         const hitChunk = resolveHorizontalCollisions(
           _botVehPosTmp,
           2.6,
@@ -844,23 +931,29 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
         if (hitChunk) {
           v.yaw += bot.strafeDir * 1.45 * dt * 8;
           v.pitch = Math.max(v.pitch, 0.24);
-          _botVehPosTmp.y = Math.min(155, _botVehPosTmp.y + 1.2);
+          _botVehPosTmp.y = Math.min(maxAirAlt, _botVehPosTmp.y + 1.2);
         }
       }
       v.x = _botVehPosTmp.x;
       v.y = _botVehPosTmp.y;
       v.z = _botVehPosTmp.z;
 
-      // Air-to-air dogfighting & ground strafing with twin 20mm wing cannons
+      // Air-to-air dogfighting & ground strafing with twin 20mm / laser cannons
       if (airTargetPos && v.gunCooldown <= 0) {
         const tx = airTargetPos.x - v.x;
-        const ty = airTargetPos.y + 1.0 - v.y;
+        const ty = airTargetPos.y + 0.6 - v.y;
         const tz = airTargetPos.z - v.z;
         const tDist = Math.hypot(tx, ty, tz) || 1;
         const dotFwd =
           (tx * Math.sin(v.yaw) + tz * Math.cos(v.yaw)) / Math.max(1, Math.hypot(tx, tz));
-        const inAirToAirCone = Math.abs(ty) < 62 && dotFwd > 0.78 && tDist < 265;
+        const inAirToAirCone =
+          Math.abs(ty) < 85 && dotFwd > (airOnly ? 0.72 : 0.76) && tDist < (airOnly ? 295 : 265);
         const inStrafeCone = !airOnly && dotFwd > 0.65 && v.y > airTargetPos.y + 8 && tDist < 210;
+        const farAiSkirmish =
+          airOnly &&
+          airTarget !== 0 &&
+          bots.length >= 250 &&
+          Math.hypot(v.x - playerPos.x, v.z - playerPos.z) > 500;
         if (
           (inAirToAirCone || inStrafeCone) &&
           hasLineOfSight(
@@ -875,7 +968,13 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
             !airOnly,
           )
         ) {
-          v.gunCooldown = airOnly ? 0.21 + Math.random() * 0.16 : 0.24 + Math.random() * 0.14;
+          v.gunCooldown = farAiSkirmish
+            ? 0.68 + Math.random() * 0.35
+            : airOnly && bots.length >= 250
+              ? 0.28 + Math.random() * 0.18
+              : airOnly
+                ? 0.19 + Math.random() * 0.13
+                : 0.22 + Math.random() * 0.13;
           ctx.onBotVehicleFire(v, bot, airTargetPos);
         }
       }
@@ -892,8 +991,8 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
         v.yaw += bot.strafeDir * 0.8;
         v.speed *= 0.45;
       }
-      v.x = THREE.MathUtils.clamp(_botVehPosTmp.x, -715, 715);
-      v.z = THREE.MathUtils.clamp(_botVehPosTmp.z, -715, 715);
+      v.x = THREE.MathUtils.clamp(_botVehPosTmp.x, -airClampBound, airClampBound);
+      v.z = THREE.MathUtils.clamp(_botVehPosTmp.z, -airClampBound, airClampBound);
       v.y = THREE.MathUtils.damp(v.y, gAtPlane, 10, dt);
       v.pitch = THREE.MathUtils.damp(v.pitch, 0, 8, dt);
       v.roll = THREE.MathUtils.damp(v.roll, -steer * 0.05, 8, dt);
@@ -1014,13 +1113,20 @@ export function updateBots(ctx: BotUpdateContext) {
 
     // 0C. Piloting/driving an allowed vehicle (car, boat, or airplane — NEVER helicopter)
     if (bot.vehicleUid !== null) {
-      const veh = getVehicleByUid(world.vehicles, bot.vehicleUid);
+      const veh =
+        bot.vehicleRef && bot.vehicleRef.uid === bot.vehicleUid
+          ? bot.vehicleRef
+          : getVehicleByUid(world.vehicles, bot.vehicleUid);
       if (!veh || veh.destroyed || veh.occupantBotId !== bot.id || veh.kind === 'helicopter') {
         bot.vehicleUid = null;
+        bot.vehicleRef = null;
         if (veh && veh.occupantBotId === bot.id) veh.occupantBotId = null;
-        bot.rig.root.visible = true;
+        if (ctx.gameMode !== 'air_combat') {
+          bot.rig.root.visible = true;
+        }
         bot.vehicleCooldown = 6;
       } else {
+        bot.vehicleRef = veh;
         updateBotInVehicle(bot, veh, ctx);
         continue;
       }
@@ -1152,10 +1258,14 @@ export function updateBots(ctx: BotUpdateContext) {
               world.cylinderColliders,
             )
           ) {
-            fireBotWeapon(bot, targetPos, ctx.onBotFire);
+            fireBotWeapon(
+              bot,
+              targetPos,
+              ctx.onBotFire,
+              bot.targetId === 0 ? ctx.playerVel : undefined,
+            );
           } else {
-            bot.mode = 'roam';
-            bot.targetId = null;
+            // Keep pursuing target around trees/rocks instead of forgetting combat immediately
             bot.targetX = targetPos.x;
             bot.targetZ = targetPos.z;
           }
@@ -1392,12 +1502,10 @@ function thinkForBot(bot: BotEntity, ctx: BotUpdateContext) {
     }
   }
 
-  // 3. Scan for nearest visible enemy (Player or other Bots, check up to 3 closest)
+  // 3. Scan for nearest visible enemy (Player or other Bots)
   const scanRange = bot.weapon.id === 'bolt_carbine' ? 88 : 68;
-  const candidates = findNearestCandidates(bot, scanRange, playerAlive, playerPos, bots, 3);
-
-  for (let cIdx = 0; cIdx < candidates.length; cIdx++) {
-    const candId = candidates[cIdx];
+  const candId = findNearestCandidate(bot, scanRange, playerAlive, playerPos, bots);
+  if (candId !== null) {
     const tPos = getTargetPosition(candId, playerAlive, playerPos, bots);
     if (
       tPos &&
@@ -1557,40 +1665,6 @@ function thinkForBot(bot: BotEntity, ctx: BotUpdateContext) {
   }
 }
 
-function findNearestCandidates(
-  bot: BotEntity,
-  maxDist: number,
-  playerAlive: boolean,
-  playerPos: THREE.Vector3,
-  bots: BotEntity[],
-  limit = 3,
-): number[] {
-  const found: { id: number; score: number }[] = [];
-
-  if (playerAlive) {
-    const dp = Math.hypot(playerPos.x - bot.pos.x, playerPos.z - bot.pos.z);
-    if (dp < maxDist) {
-      found.push({ id: 0, score: dp * 0.88 });
-    }
-  }
-
-  for (let j = 0; j < bots.length; j++) {
-    const other = bots[j];
-    if (!other.alive || other.id === bot.id || other.dropState !== 'ground') continue;
-    const db = Math.hypot(other.pos.x - bot.pos.x, other.pos.z - bot.pos.z);
-    if (db < maxDist) {
-      found.push({ id: other.id, score: db });
-    }
-  }
-
-  found.sort((a, b) => a.score - b.score);
-  const result: number[] = [];
-  for (let i = 0; i < Math.min(limit, found.length); i++) {
-    result.push(found[i].id);
-  }
-  return result;
-}
-
 function findNearestCandidate(
   bot: BotEntity,
   maxDist: number,
@@ -1598,8 +1672,39 @@ function findNearestCandidate(
   playerPos: THREE.Vector3,
   bots: BotEntity[],
 ): number | null {
-  const list = findNearestCandidates(bot, maxDist, playerAlive, playerPos, bots, 1);
-  return list.length > 0 ? list[0] : null;
+  let bestId: number | null = null;
+  let bestScore = maxDist;
+
+  if (playerAlive) {
+    const dp = Math.hypot(playerPos.x - bot.pos.x, playerPos.z - bot.pos.z);
+    if (dp < maxDist) {
+      const weighted = dp * 0.88;
+      if (weighted < bestScore) {
+        bestScore = weighted;
+        bestId = 0;
+      }
+    }
+  }
+
+  const len = bots.length;
+  const stride = len > 120 ? Math.max(1, Math.floor(len / 48)) : 1;
+  const offset = stride > 1 ? (bot.id + animFrameCounter) % stride : 0;
+
+  for (let j = offset; j < len; j += stride) {
+    const other = bots[j];
+    if (!other.alive || other.id === bot.id || other.dropState !== 'ground') continue;
+    const dx = other.pos.x - bot.pos.x;
+    if (dx > maxDist || dx < -maxDist) continue;
+    const dz = other.pos.z - bot.pos.z;
+    if (dz > maxDist || dz < -maxDist) continue;
+    const db = Math.hypot(dx, dz);
+    if (db < bestScore) {
+      bestScore = db;
+      bestId = other.id;
+    }
+  }
+
+  return bestId;
 }
 
 function pickSafeRoamTarget(
@@ -1666,6 +1771,7 @@ function fireBotWeapon(
   bot: BotEntity,
   targetPos: THREE.Vector3,
   onBotFire: (shot: BotShotEvent) => void,
+  targetVel?: THREE.Vector3,
 ) {
   const spec = WEAPON_SPECS[bot.weapon.id];
   const fwdX = Math.sin(bot.yaw);
@@ -1675,20 +1781,26 @@ function fireBotWeapon(
 
   // Align muzzle position to right-hand rifle barrel
   const ox = bot.pos.x + fwdX * 0.65 - rightX * 0.22;
-  const oy = bot.pos.y + 1.24;
+  const oy = bot.pos.y + 1.28;
   const oz = bot.pos.z + fwdZ * 0.65 - rightZ * 0.22;
 
-  const aimX = targetPos.x - ox;
-  const aimY = (targetPos.y + 1.15) - oy;
-  const aimZ = targetPos.z - oz;
+  const rawDx = targetPos.x - ox;
+  const rawDy = (targetPos.y + 1.05) - oy;
+  const rawDz = targetPos.z - oz;
+  const rawDist = Math.hypot(rawDx, rawDy, rawDz) || 1;
+  const leadTime = targetVel ? Math.min(0.45, rawDist / Math.max(40, spec.projectileSpeed)) * 0.78 : 0;
+
+  const aimX = rawDx + (targetVel ? targetVel.x * leadTime : 0);
+  const aimY = rawDy + (targetVel ? targetVel.y * leadTime * 0.5 : 0);
+  const aimZ = rawDz + (targetVel ? targetVel.z * leadTime : 0);
   const len = Math.hypot(aimX, aimY, aimZ) || 1;
 
-  const botSpread = spec.spread + 0.045;
+  const botSpread = spec.spread * 0.8 + (bot.targetId === 0 && rawDist < 48 ? 0.012 : 0.018);
   const pellets = spec.pellets;
 
   for (let p = 0; p < pellets; p++) {
     const sx = (Math.random() - 0.5) * botSpread * 2;
-    const sy = (Math.random() - 0.5) * botSpread * 1.5;
+    const sy = (Math.random() - 0.5) * botSpread * 1.3;
     const sz = (Math.random() - 0.5) * botSpread * 2;
 
     const dx = aimX / len + sx;
@@ -1715,7 +1827,7 @@ function fireBotWeapon(
   bot.fireCooldown = 1 / Math.min(spec.fireRate, 6.5);
   bot.burstRemaining--;
   if (bot.burstRemaining <= 0) {
-    bot.burstRemaining = 2 + Math.floor(Math.random() * 4);
-    bot.burstPause = 0.45 + Math.random() * 0.55;
+    bot.burstRemaining = 3 + Math.floor(Math.random() * 4);
+    bot.burstPause = 0.35 + Math.random() * 0.4;
   }
 }

@@ -28,7 +28,10 @@ export const GAME_MODES: GameModeMeta[] = [
 
 export type GraphicsQuality = 'imac_optimized' | 'high';
 
-export type BotCountOption = 0 | 25 | 50 | 75 | 100 | 200;
+export type BotCountOption = 0 | 25 | 50 | 75 | 100 | 200 | 400 | 750 | 1000;
+
+export const AIR_COMBAT_BOT_OPTIONS: BotCountOption[] = [100, 200, 400, 750, 1000];
+export const BATTLE_ROYALE_BOT_OPTIONS: BotCountOption[] = [0, 25, 50, 75, 100, 200];
 
 export type CharacterSkinId = 'horizon_scout' | 'apex_phantom' | 'f1_racer' | 'valkyrie_prime';
 
@@ -235,7 +238,141 @@ export interface InteractionPrompt {
 
 export type VehicleKind = 'airplane' | 'car' | 'helicopter' | 'boat';
 export type CarVariant = 'civil' | 'military' | 'service' | 'formula1';
-export type AirplaneVariant = 'jet_blue' | 'jet_red' | 'bush_gold';
+export type AirplaneVariant =
+  | 'jet_blue'
+  | 'jet_red'
+  | 'bush_gold'
+  | 'stealth_black'
+  | 'interceptor_emerald';
+
+export interface AirplaneClassMeta {
+  id: AirplaneVariant;
+  name: string;
+  role: string;
+  badge: string;
+  description: string;
+  primaryHex: string;
+  accentHex: string;
+  maxHp: number;
+  maxFuel: number;
+  maxSpeed: number;
+  boostSpeed: number;
+  turnRateMult: number;
+  laserDamage: number;
+  laserCooldown: number;
+  speedRating: number;
+  agilityRating: number;
+  firepowerRating: number;
+  armorRating: number;
+}
+
+export const AIRPLANE_CLASSES: AirplaneClassMeta[] = [
+  {
+    id: 'jet_blue',
+    name: 'Falcon Bleu',
+    role: 'Chasseur Polyvalent',
+    badge: 'Équilibré',
+    description: 'Chasseur équilibré : bonne vitesse, tenue de vol stable et double canon laser.',
+    primaryHex: '#1d4ed8',
+    accentHex: '#60a5fa',
+    maxHp: 500,
+    maxFuel: 220,
+    maxSpeed: 48,
+    boostSpeed: 62,
+    turnRateMult: 1.0,
+    laserDamage: 34,
+    laserCooldown: 0.115,
+    speedRating: 3,
+    agilityRating: 3,
+    firepowerRating: 3,
+    armorRating: 3,
+  },
+  {
+    id: 'jet_red',
+    name: 'Rapace Rouge',
+    role: 'Intercepteur Supersonique',
+    badge: 'Vitesse',
+    description: 'Plans canards avant et double dérive en V : pointe de vitesse maximale.',
+    primaryHex: '#b91c1c',
+    accentHex: '#fca5a5',
+    maxHp: 440,
+    maxFuel: 205,
+    maxSpeed: 55,
+    boostSpeed: 71,
+    turnRateMult: 1.12,
+    laserDamage: 36,
+    laserCooldown: 0.11,
+    speedRating: 5,
+    agilityRating: 4,
+    firepowerRating: 4,
+    armorRating: 2,
+  },
+  {
+    id: 'bush_gold',
+    name: 'Voltigeur Or',
+    role: 'As Acrobatique',
+    badge: 'Agilité',
+    description: 'Hélice frontale et ailes portantes : virages serrés et roulis ultra-réactif.',
+    primaryHex: '#d97706',
+    accentHex: '#fde047',
+    maxHp: 460,
+    maxFuel: 250,
+    maxSpeed: 45,
+    boostSpeed: 59,
+    turnRateMult: 1.38,
+    laserDamage: 32,
+    laserCooldown: 0.102,
+    speedRating: 2,
+    agilityRating: 5,
+    firepowerRating: 3,
+    armorRating: 3,
+  },
+  {
+    id: 'stealth_black',
+    name: 'Spectre F-22',
+    role: 'Chasseur Lourd Furtif',
+    badge: 'Blindage',
+    description: 'Ailes delta carbone, coque blindée et lasers lourds à fort impact.',
+    primaryHex: '#0f172a',
+    accentHex: '#22d3ee',
+    maxHp: 660,
+    maxFuel: 260,
+    maxSpeed: 46,
+    boostSpeed: 60,
+    turnRateMult: 0.94,
+    laserDamage: 44,
+    laserCooldown: 0.125,
+    speedRating: 3,
+    agilityRating: 2,
+    firepowerRating: 5,
+    armorRating: 5,
+  },
+  {
+    id: 'interceptor_emerald',
+    name: 'Éclair Émeraude',
+    role: 'Chasseur Flèche',
+    badge: 'Cadence',
+    description: 'Triple dérive, grand réservoir et canons laser à très haute cadence.',
+    primaryHex: '#059669',
+    accentHex: '#6ee7b7',
+    maxHp: 480,
+    maxFuel: 300,
+    maxSpeed: 51,
+    boostSpeed: 67,
+    turnRateMult: 1.2,
+    laserDamage: 31,
+    laserCooldown: 0.088,
+    speedRating: 4,
+    agilityRating: 4,
+    firepowerRating: 4,
+    armorRating: 3,
+  },
+];
+
+export function getAirplaneClassMeta(variant: AirplaneVariant): AirplaneClassMeta {
+  return AIRPLANE_CLASSES.find((a) => a.id === variant) ?? AIRPLANE_CLASSES[0];
+}
+
 export type HelicopterVariant = 'tactical_green' | 'rescue_red' | 'stealth_black';
 export type BoatVariant = 'patrol_navy' | 'coastguard_red' | 'stealth_teal';
 
@@ -293,6 +430,15 @@ export interface AirCockpitTargetBlip {
   hpRatio: number;
 }
 
+export interface AirRadarBlip {
+  uid: number;
+  relX: number; // -1..1 left/right relative to aircraft heading
+  relZ: number; // -1..1 behind/front (>0 front, <0 behind)
+  isBehind: boolean;
+  distMeters: number;
+  isLockTarget: boolean;
+}
+
 export interface AirCockpitHudState {
   rollRad: number;
   pitchRad: number;
@@ -302,6 +448,12 @@ export interface AirCockpitHudState {
   isLocked: boolean;
   missileCooldownSec: number;
   missileMaxCooldownSec: number;
+  missileWarnReason: 'none' | 'need_lock' | 'cooldown';
+  radarRangeMeters: number;
+  frontEnemyCount: number;
+  rearEnemyCount: number;
+  nearestRearMeters: number | null;
+  radarBlips: AirRadarBlip[];
   targets: AirCockpitTargetBlip[];
 }
 
@@ -365,6 +517,8 @@ export interface HudSnapshot {
   isRefueling: boolean;
   gasStationName: string | null;
   characterSkin: CharacterSkinId;
+  airplaneVariant: AirplaneVariant;
+  mapScale: number;
   airCockpit: AirCockpitHudState | null;
   lastMatchResult: LastMatchResult | null;
   stats: MatchStats | null;

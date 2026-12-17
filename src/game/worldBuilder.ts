@@ -559,6 +559,7 @@ function buildAirCombatSkyWorld(
   boxColliders: BoxCollider[],
   cylinderColliders: CylinderCollider[],
   disposables: WorldData['disposables'],
+  mapScale = 1,
 ): WorldData {
   // --- 1. MULTI-ALTITUDE 3D PUFFY CLOUDS (lower cloud deck + flight corridor + high altitude) ---
   const puffA = normalizeForMerge(new THREE.SphereGeometry(13, 10, 8));
@@ -587,7 +588,9 @@ function buildAirCombatSkyWorld(
     opacity: 0.9,
   });
 
-  const cloudCount = 96;
+  const cloudCount = mapScale > 1 ? 210 : 96;
+  const lowerDeckCutoff = Math.floor(cloudCount * 0.5);
+  const midCorridorCutoff = Math.floor(cloudCount * 0.83);
   const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
   cloudInst.castShadow = false;
   cloudInst.receiveShadow = false;
@@ -600,28 +603,29 @@ function buildAirCombatSkyWorld(
     let sx: number;
     let sy: number;
     let sz: number;
+    const sizeMul = mapScale > 1 ? 1.25 : 1.0;
 
-    if (i < 48) {
+    if (i < lowerDeckCutoff) {
       // Lower cloud sea beneath flight altitude so looking down shows bright sunlit clouds
-      rad = 55 + Math.sqrt(rng()) * 880;
+      rad = (55 + Math.sqrt(rng()) * 880) * mapScale;
       cy = -18 + rng() * 40;
-      const base = 1.25 + rng() * 1.45;
+      const base = (1.25 + rng() * 1.45) * sizeMul;
       sx = base * (1.05 + rng() * 0.45);
       sy = base * (0.48 + rng() * 0.25);
       sz = base * (1.0 + rng() * 0.4);
-    } else if (i < 80) {
+    } else if (i < midCorridorCutoff) {
       // Mid-altitude dogfighting clouds to weave around & through
-      rad = 80 + Math.sqrt(rng()) * 630;
-      cy = 44 + rng() * 76;
-      const base = 0.72 + rng() * 0.68;
+      rad = (80 + Math.sqrt(rng()) * 630) * mapScale;
+      cy = 44 + rng() * 88;
+      const base = (0.72 + rng() * 0.68) * sizeMul;
       sx = base * (0.95 + rng() * 0.35);
       sy = base * (0.62 + rng() * 0.22);
       sz = base * (0.95 + rng() * 0.35);
     } else {
       // High sky wisps
-      rad = 110 + Math.sqrt(rng()) * 740;
-      cy = 134 + rng() * 40;
-      const base = 0.95 + rng() * 0.8;
+      rad = (110 + Math.sqrt(rng()) * 740) * mapScale;
+      cy = 142 + rng() * 48;
+      const base = (0.95 + rng() * 0.8) * sizeMul;
       sx = base * 1.15;
       sy = base * 0.6;
       sz = base;
@@ -647,7 +651,7 @@ function buildAirCombatSkyWorld(
   const foliageGeos: THREE.BufferGeometry[] = [];
 
   const placedChunks: { x: number; y: number; z: number; r: number }[] = [];
-  const targetChunks = 24;
+  const targetChunks = 24 * mapScale;
 
   for (let i = 0; i < targetChunks; i++) {
     let cx = 0;
@@ -658,10 +662,15 @@ function buildAirCombatSkyWorld(
 
     for (let attempt = 0; attempt < 45; attempt++) {
       const ang = (i / targetChunks) * Math.PI * 2 + (rng() - 0.5) * 0.65;
-      const radialDist = 90 + rng() * 470;
+      const radialDist = (90 + rng() * 540) * mapScale;
       cx = Math.cos(ang) * radialDist;
       cz = Math.sin(ang) * radialDist;
-      cy = i < 5 ? 36 + rng() * 24 : i < 18 ? 58 + rng() * 54 : 112 + rng() * 24;
+      cy =
+        i < targetChunks * 0.2
+          ? 36 + rng() * 24
+          : i < targetChunks * 0.75
+            ? 58 + rng() * 62
+            : 118 + rng() * 28;
 
       let overlaps = false;
       for (let p = 0; p < placedChunks.length; p++) {
@@ -848,7 +857,11 @@ function buildAirCombatSkyWorld(
   };
 }
 
-export function buildWorld(seed: number, gameMode: GameMode = 'battle_royale'): WorldData {
+export function buildWorld(
+  seed: number,
+  gameMode: GameMode = 'battle_royale',
+  mapScale = 1,
+): WorldData {
   const airOnly = gameMode === 'air_combat';
   const rng = seededRandom(seed);
   const worldGroup = new THREE.Group();
@@ -872,7 +885,14 @@ export function buildWorld(seed: number, gameMode: GameMode = 'battle_royale'): 
   };
 
   if (airOnly) {
-    return buildAirCombatSkyWorld(rng, worldGroup, boxColliders, cylinderColliders, disposables);
+    return buildAirCombatSkyWorld(
+      rng,
+      worldGroup,
+      boxColliders,
+      cylinderColliders,
+      disposables,
+      mapScale,
+    );
   }
 
   // Curated architecture across all 12 POIs (scaled 1.8x world with new urban, farm & lakeside buildings)

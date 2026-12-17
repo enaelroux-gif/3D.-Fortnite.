@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { GameHUD } from './components/GameHUD';
 import { MainMenu, PauseModal } from './components/GameScreens';
 import { BattleRoyaleEngine } from './game/engine';
-import type {
-  BotCountOption,
-  CharacterSkinId,
-  GameMode,
-  GraphicsQuality,
-  HudSnapshot,
+import {
+  AIR_COMBAT_BOT_OPTIONS,
+  BATTLE_ROYALE_BOT_OPTIONS,
+  type AirplaneVariant,
+  type BotCountOption,
+  type CharacterSkinId,
+  type GameMode,
+  type GraphicsQuality,
+  type HudSnapshot,
 } from './game/types';
 
 export default function App() {
@@ -19,6 +22,7 @@ export default function App() {
   const [engineNonce, setEngineNonce] = useState<number>(0);
   const [gameMode, setGameMode] = useState<GameMode>('battle_royale');
   const [characterSkin, setCharacterSkin] = useState<CharacterSkinId>('horizon_scout');
+  const [airplaneVariant, setAirplaneVariant] = useState<AirplaneVariant>('jet_blue');
   const [botCount, setBotCount] = useState<BotCountOption>(50);
   const [autoAim, setAutoAim] = useState<boolean>(false);
   const [quality, setQuality] = useState<GraphicsQuality>('imac_optimized');
@@ -55,12 +59,24 @@ export default function App() {
 
   const handleGameModeChange = (mode: GameMode) => {
     setGameMode(mode);
+    if (mode === 'air_combat' && !AIR_COMBAT_BOT_OPTIONS.includes(botCount)) {
+      setBotCount(100);
+      engineRef.current?.setBotCount(100);
+    } else if (mode === 'battle_royale' && !BATTLE_ROYALE_BOT_OPTIONS.includes(botCount)) {
+      setBotCount(100);
+      engineRef.current?.setBotCount(100);
+    }
     engineRef.current?.setGameMode(mode);
   };
 
   const handleCharacterSkinChange = (skin: CharacterSkinId) => {
     setCharacterSkin(skin);
     engineRef.current?.setCharacterSkin(skin);
+  };
+
+  const handleAirplaneVariantChange = (variant: AirplaneVariant) => {
+    setAirplaneVariant(variant);
+    engineRef.current?.setAirplaneVariant(variant);
   };
 
   const handleBotCountChange = (count: BotCountOption) => {
@@ -90,7 +106,13 @@ export default function App() {
   };
 
   const handleStart = () => {
-    engineRef.current?.startNewGame(botCount, autoAim, characterSkin, gameMode);
+    engineRef.current?.startNewGame(
+      botCount,
+      autoAim,
+      characterSkin,
+      gameMode,
+      airplaneVariant,
+    );
   };
 
   const handleReturnToMenu = () => {
@@ -161,6 +183,7 @@ export default function App() {
         <MainMenu
           gameMode={gameMode}
           characterSkin={characterSkin}
+          airplaneVariant={airplaneVariant}
           botCount={botCount}
           autoAim={autoAim}
           quality={quality}
@@ -168,6 +191,7 @@ export default function App() {
           lastMatchResult={hud.lastMatchResult}
           onGameModeChange={handleGameModeChange}
           onCharacterSkinChange={handleCharacterSkinChange}
+          onAirplaneVariantChange={handleAirplaneVariantChange}
           onBotCountChange={handleBotCountChange}
           onAutoAimChange={handleAutoAimChange}
           onQualityChange={handleQualityChange}
@@ -191,6 +215,7 @@ export default function App() {
         <PauseModal
           gameMode={gameMode}
           characterSkin={characterSkin}
+          airplaneVariant={airplaneVariant}
           botCount={botCount}
           autoAimAllowed={hud.autoAimAllowed}
           autoAimEnabled={hud.autoAimEnabled}
@@ -198,6 +223,7 @@ export default function App() {
           sensitivity={sensitivity}
           onGameModeChange={handleGameModeChange}
           onCharacterSkinChange={handleCharacterSkinChange}
+          onAirplaneVariantChange={handleAirplaneVariantChange}
           onBotCountChange={handleBotCountChange}
           onQualityChange={handleQualityChange}
           onSensitivityChange={handleSensitivityChange}

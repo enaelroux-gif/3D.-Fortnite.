@@ -23,6 +23,7 @@ interface MinimapProps {
   dropState?: PlayerDropState;
   busLine?: { startX: number; startZ: number; endX: number; endZ: number } | null;
   gameMode?: GameMode;
+  mapScale?: number;
 }
 
 const MAP_SIZE = 156;
@@ -35,6 +36,7 @@ export function Minimap({
   dropState = 'ground',
   busLine = null,
   gameMode = 'battle_royale',
+  mapScale = 1,
 }: MinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -44,11 +46,12 @@ export function Minimap({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const effectiveSpan = MINIMAP_WORLD_SPAN * Math.max(1, mapScale);
     const toMap = (wx: number, wz: number) => ({
-      x: ((wx / MINIMAP_WORLD_SPAN) + 0.5) * MAP_SIZE,
-      y: ((wz / MINIMAP_WORLD_SPAN) + 0.5) * MAP_SIZE,
+      x: ((wx / effectiveSpan) + 0.5) * MAP_SIZE,
+      y: ((wz / effectiveSpan) + 0.5) * MAP_SIZE,
     });
-    const scaleR = MAP_SIZE / MINIMAP_WORLD_SPAN;
+    const scaleR = MAP_SIZE / effectiveSpan;
     const airOnly = gameMode === 'air_combat';
 
     if (airOnly) {
@@ -340,7 +343,7 @@ export function Minimap({
       ctx.stroke();
     }
     ctx.restore();
-  }, [playerX, playerZ, playerYaw, storm, dropState, busLine, gameMode]);
+  }, [playerX, playerZ, playerYaw, storm, dropState, busLine, gameMode, mapScale]);
 
   return (
     <canvas

@@ -29,28 +29,32 @@ import {
   ISLAND_PLAYABLE_RADIUS,
   WATER_LEVEL,
 } from './terrain';
-import type {
-  AirCockpitHudState,
-  AirCockpitTargetBlip,
-  AirplaneVariant,
-  BotCountOption,
-  CharacterSkinId,
-  ChestEntity,
-  GameMode,
-  GamePhase,
-  GraphicsQuality,
-  HudSnapshot,
-  InteractionPrompt,
-  KillFeedEntry,
-  LastMatchResult,
-  LootPickup,
-  MatchStats,
-  PlayerDropState,
-  Rarity,
-  StormState,
-  VehicleEntity,
-  WeaponId,
-  WeaponSlot,
+import {
+  AIR_COMBAT_BOT_OPTIONS,
+  type AirCockpitHudState,
+  type AirCockpitTargetBlip,
+  type AirRadarBlip,
+  type AirplaneVariant,
+  BATTLE_ROYALE_BOT_OPTIONS,
+  type BotCountOption,
+  type CharacterSkinId,
+  type ChestEntity,
+  type GameMode,
+  type GamePhase,
+  getAirplaneClassMeta,
+  type GraphicsQuality,
+  type HudSnapshot,
+  type InteractionPrompt,
+  type KillFeedEntry,
+  type LastMatchResult,
+  type LootPickup,
+  type MatchStats,
+  type PlayerDropState,
+  type Rarity,
+  type StormState,
+  type VehicleEntity,
+  type WeaponId,
+  type WeaponSlot,
 } from './types';
 import { createAirplaneEntity, disposeSharedVehicleAssets } from './vehicles';
 import {
@@ -63,10 +67,10 @@ import {
 import { buildWorld, createLootMesh, type WorldData } from './worldBuilder';
 
 const DEFAULT_BOTS: BotCountOption = 50;
-const MAX_TRACERS = 160;
+const MAX_TRACERS = 480;
 const MAX_PARTICLES = 150;
-const AIR_HOMING_COOLDOWN_SEC = 10.0;
-const AIR_LOCK_REQUIRED_SEC = 15.0;
+const AIR_LOCK_REQUIRED_SEC = 10.0;
+const AIR_HOMING_COOLDOWN_SEC = 15.0;
 
 interface ActiveProjectile {
   active: boolean;
@@ -596,6 +600,7 @@ export class BattleRoyaleEngine {
   private gameMode: GameMode = 'battle_royale';
   private botCount: BotCountOption = DEFAULT_BOTS;
   private characterSkin: CharacterSkinId = 'horizon_scout';
+  private airplaneVariant: AirplaneVariant = 'jet_blue';
   private autoAimPreference = false;
   private matchAutoAimAllowed = false;
   private matchAutoAimEnabled = false;
@@ -625,6 +630,7 @@ export class BattleRoyaleEngine {
   private world: WorldData | null = null;
   private bots: BotEntity[] = [];
   private playerRig: CharacterRig | null = null;
+  private menuAirplane: VehicleEntity | null = null;
   private activeVehicle: VehicleEntity | null = null;
   private lastMatchResult: LastMatchResult | null = null;
 
@@ -667,6 +673,8 @@ export class BattleRoyaleEngine {
   // Player state
   private playerAlive = true;
   private playerPos = new THREE.Vector3(0, 4, 24);
+  private prevPlayerPos = new THREE.Vector3(0, 4, 24);
+  private playerVel = new THREE.Vector3(0, 0, 0);
   private playerVelY = 0;
   private playerGrounded = true;
   private playerBodyYaw = 0;
@@ -692,6 +700,8 @@ export class BattleRoyaleEngine {
   private airLockSeconds = 0;
   private airLocked = false;
   private airMouseTurnAccum = 0;
+  private airMissileWarnReason: 'none' | 'need_lock' | 'cooldown' = 'none';
+  private airMissileWarnTimer = 0;
 
   // Match telemetry
   private eliminations = 0;
@@ -891,8 +901,24 @@ export class BattleRoyaleEngine {
     this.sensitivity = val;
   }
 
+  private getAirMapScale(forMenu = false): number {
+    if (forMenu || this.gameMode !== 'air_combat') return 1;
+    return this.botCount >= 400 ? 3 : 1;
+  }
+
   public setGameMode(mode: GameMode) {
+    const changed = this.gameMode !== mode;
     this.gameMode = mode;
+    if (mode === 'air_combat') {
+      if (!AIR_COMBAT_BOT_OPTIONS.includes(this.botCount)) {
+        this.botCount = 100;
+      }
+    } else if (!BATTLE_ROYALE_BOT_OPTIONS.includes(this.botCount)) {
+      this.botCount = 100;
+    }
+    if (changed && this.phase === 'menu') {
+      this.setupMatchWorld(true);
+    }
     this.emitHud();
   }
 
@@ -907,6 +933,29 @@ export class BattleRoyaleEngine {
       this.autoAimPreference = enabled;
       this.emitHud();
     }
+  }
+
+  public setAirplaneVariant(variant: AirplaneVariant) {
+    this.airplaneVariant = variant;
+    if (this.phase === 'menu' && this.gameMode === 'air_combat' && this.world) {
+      if (this.menuAirplane) {
+        this.world.worldGroup.remove(this.menuAirplane.group);
+        this.menuAirplane = null;
+      }
+      this.menuAirplane = createAirplaneEntity(
+        998,
+        this.playerPos.x,
+        this.playerPos.y,
+        this.playerPos.z,
+        0.55,
+        this.airplaneVariant,
+        this.world.disposables.materials,
+        false,
+        false,
+      );
+      this.world.worldGroup.add(this.menuAirplane.group);
+    }
+    this.emitHud();
   }
 
   public setCharacterSkin(skin: CharacterSkinId) {
@@ -969,7 +1018,9 @@ export class BattleRoyaleEngine {
       this.world = null;
     }
     for (const b of this.bots) {
-      this.scene.remove(b.rig.root);
+      if (b.rig.root.parent === this.scene) {
+        this.scene.remove(b.rig.root);
+      }
     }
     this.bots = [];
     if (this.gliderGroup) {
@@ -987,6 +1038,7 @@ export class BattleRoyaleEngine {
       this.scene.remove(this.playerRig.root);
       this.playerRig = null;
     }
+    this.menuAirplane = null;
     for (const p of this.projectiles) {
       p.active = false;
       p.mesh.visible = false;
@@ -1001,10 +1053,23 @@ export class BattleRoyaleEngine {
     this.clearDynamicWorld();
     this.camera.up.set(0, 1, 0);
     this.matchSeed = Math.floor(Math.random() * 999999) + 1;
+    const isAirModeMenu = forMenu && this.gameMode === 'air_combat';
     const airOnly = !forMenu && this.gameMode === 'air_combat';
-    this.terrainMesh.visible = !airOnly;
-    this.waterMesh.visible = !airOnly;
-    this.world = buildWorld(this.matchSeed, forMenu ? 'battle_royale' : this.gameMode);
+    const airMapScale = this.getAirMapScale(forMenu);
+    this.camera.far = airMapScale > 1 ? 6500 : 2900;
+    this.camera.updateProjectionMatrix();
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = airMapScale > 1 ? 0.00032 : 0.00082;
+    }
+    this.skyDome.scale.setScalar(airMapScale > 1 ? 2.2 : 1.0);
+    this.cloudsMesh.scale.setScalar(airMapScale > 1 ? 2.8 : 1.0);
+    this.terrainMesh.visible = !airOnly && !isAirModeMenu;
+    this.waterMesh.visible = !airOnly && !isAirModeMenu;
+    this.world = buildWorld(
+      this.matchSeed,
+      isAirModeMenu || airOnly ? 'air_combat' : 'battle_royale',
+      airMapScale,
+    );
     this.scene.add(this.world.worldGroup);
 
     // Randomize Battle Bus flight corridor across the island
@@ -1020,7 +1085,23 @@ export class BattleRoyaleEngine {
     this.busProgress = 0.05;
 
     let playerSpawnPlane: VehicleEntity | null = null;
-    if (forMenu) {
+    if (isAirModeMenu) {
+      this.dropState = 'ground';
+      this.busGroup.visible = false;
+      this.playerPos.set(0, 88, 18);
+      this.menuAirplane = createAirplaneEntity(
+        998,
+        0,
+        88,
+        18,
+        0.55,
+        this.airplaneVariant,
+        this.world.disposables.materials,
+        false,
+        false,
+      );
+      this.world.worldGroup.add(this.menuAirplane.group);
+    } else if (forMenu) {
       this.dropState = 'ground';
       this.busGroup.visible = false;
       this.playerPos.set(0, getTerrainHeight(0, 18), 18);
@@ -1032,7 +1113,7 @@ export class BattleRoyaleEngine {
       const py = 88;
       for (let attempt = 0; attempt < 25; attempt++) {
         const startAng = Math.random() * Math.PI * 2;
-        const startRad = 220 + attempt * 8;
+        const startRad = (220 + attempt * 8) * airMapScale;
         px = Math.cos(startAng) * startRad;
         pz = Math.sin(startAng) * startRad;
         let blocked = false;
@@ -1053,28 +1134,23 @@ export class BattleRoyaleEngine {
         if (!blocked) break;
       }
       const pYaw = Math.atan2(-px, -pz);
-      const planeVariant: AirplaneVariant =
-        this.characterSkin === 'f1_racer' || this.characterSkin === 'apex_phantom'
-          ? 'jet_red'
-          : this.characterSkin === 'valkyrie_prime'
-            ? 'bush_gold'
-            : 'jet_blue';
+      const planeMeta = getAirplaneClassMeta(this.airplaneVariant);
       playerSpawnPlane = createAirplaneEntity(
         999,
         px,
         py,
         pz,
         pYaw,
-        planeVariant,
+        this.airplaneVariant,
         this.world.disposables.materials,
         true,
       );
       playerSpawnPlane.airborne = true;
-      playerSpawnPlane.speed = 35;
-      playerSpawnPlane.hp = 500;
-      playerSpawnPlane.maxHp = 500;
-      playerSpawnPlane.fuel = 220;
-      playerSpawnPlane.maxFuel = 220;
+      playerSpawnPlane.speed = Math.min(35, planeMeta.maxSpeed * 0.72);
+      playerSpawnPlane.hp = planeMeta.maxHp;
+      playerSpawnPlane.maxHp = planeMeta.maxHp;
+      playerSpawnPlane.fuel = planeMeta.maxFuel;
+      playerSpawnPlane.maxFuel = planeMeta.maxFuel;
       if (playerSpawnPlane.cockpitHideParts) {
         for (let ci = 0; ci < playerSpawnPlane.cockpitHideParts.length; ci++) {
           playerSpawnPlane.cockpitHideParts[ci].visible = false;
@@ -1095,6 +1171,8 @@ export class BattleRoyaleEngine {
     }
 
     this.playerVelY = 0;
+    this.prevPlayerPos.copy(this.playerPos);
+    this.playerVel.set(0, 0, 0);
     this.playerGrounded = forMenu;
     this.playerBodyYaw = playerSpawnPlane ? playerSpawnPlane.yaw : this.busYaw;
     this.camYaw = (playerSpawnPlane ? playerSpawnPlane.yaw : this.busYaw) + Math.PI;
@@ -1122,6 +1200,8 @@ export class BattleRoyaleEngine {
     this.airLockSeconds = 0;
     this.airLocked = false;
     this.airMouseTurnAccum = 0;
+    this.airMissileWarnReason = 'none';
+    this.airMissileWarnTimer = 0;
 
     this.eliminations = 0;
     this.damageDealt = 0;
@@ -1136,37 +1216,38 @@ export class BattleRoyaleEngine {
     this.killFeed = [];
     this.finalStats = null;
 
-    // Reset Storm
+    // Reset Storm (scaled 3x when air_combat uses 400 / 750 / 1000 bots)
     const nextAng = Math.random() * Math.PI * 2;
-    const nextDist = 60 + Math.random() * 95;
+    const nextDist = (60 + Math.random() * 95) * airMapScale;
     this.stormStartCenterX = 0;
     this.stormStartCenterZ = 0;
-    this.stormStartRadius = 740;
+    this.stormStartRadius = 740 * airMapScale;
     this.storm = {
       phase: 1,
       isShrinking: false,
       phaseTimer: STORM_PHASES[0].waitSec,
       currentCenterX: 0,
       currentCenterZ: 0,
-      currentRadius: 740,
+      currentRadius: 740 * airMapScale,
       nextCenterX: Math.cos(nextAng) * nextDist,
       nextCenterZ: Math.sin(nextAng) * nextDist,
-      nextRadius: STORM_PHASES[0].targetRadius,
+      nextRadius: STORM_PHASES[0].targetRadius * airMapScale,
       damagePerSec: STORM_PHASES[0].dps,
     };
 
     // Player Rig + attached Glider
     this.playerRig = createCharacterRig(true, 0, this.characterSkin);
     this.playerRig.root.position.copy(this.playerPos);
-    this.playerRig.root.visible = forMenu && !playerSpawnPlane;
+    this.playerRig.root.visible = forMenu && !isAirModeMenu && !playerSpawnPlane;
     setRigWeaponVisual(this.playerRig, 'pulse_pistol');
     this.gliderGroup = createGliderMesh();
     this.playerRig.root.add(this.gliderGroup);
     this.scene.add(this.playerRig.root);
 
-    // Spawn 0 / 25 / 50 / 75 / 100 / 200 Enemy Bots (airborne planes in air_combat, Battle Bus in BR)
+    // Spawn Enemy Bots (airborne planes in air_combat, Battle Bus in BR)
+    const menuPreviewBots = isAirModeMenu ? 0 : Math.min(this.botCount, 24);
     this.bots = spawnBots(
-      this.botCount,
+      forMenu ? menuPreviewBots : this.botCount,
       forMenu || airOnly ? this.playerPos.x : -99999,
       forMenu || airOnly ? this.playerPos.z : -99999,
       this.scene,
@@ -1180,6 +1261,7 @@ export class BattleRoyaleEngine {
             endZ: this.busEndZ,
           },
       forMenu ? 'battle_royale' : this.gameMode,
+      airMapScale,
     );
   }
 
@@ -1188,9 +1270,21 @@ export class BattleRoyaleEngine {
     overrideAutoAim?: boolean,
     overrideCharacterSkin?: CharacterSkinId,
     overrideGameMode?: GameMode,
+    overrideAirplaneVariant?: AirplaneVariant,
   ) {
+    if (overrideGameMode !== undefined) {
+      this.gameMode = overrideGameMode;
+    }
     if (overrideBotCount !== undefined) {
       this.botCount = overrideBotCount;
+    }
+    if (this.gameMode === 'air_combat' && !AIR_COMBAT_BOT_OPTIONS.includes(this.botCount)) {
+      this.botCount = 100;
+    } else if (
+      this.gameMode === 'battle_royale' &&
+      !BATTLE_ROYALE_BOT_OPTIONS.includes(this.botCount)
+    ) {
+      this.botCount = 100;
     }
     if (overrideAutoAim !== undefined && this.phase === 'menu') {
       this.autoAimPreference = overrideAutoAim;
@@ -1198,11 +1292,12 @@ export class BattleRoyaleEngine {
     if (overrideCharacterSkin !== undefined) {
       this.characterSkin = overrideCharacterSkin;
     }
-    if (overrideGameMode !== undefined) {
-      this.gameMode = overrideGameMode;
+    if (overrideAirplaneVariant !== undefined) {
+      this.airplaneVariant = overrideAirplaneVariant;
     }
-    // Lock whether auto-recalibration is allowed for this match (can be toggled with I if allowed)
-    this.matchAutoAimAllowed = this.autoAimPreference;
+    // Lock whether auto-recalibration is allowed for this match (disabled in air_combat)
+    this.matchAutoAimAllowed =
+      this.gameMode === 'air_combat' ? false : this.autoAimPreference;
     this.matchAutoAimEnabled = this.matchAutoAimAllowed;
     this.autoAimLocked = false;
     this.uSprintToggled = false;
@@ -1384,7 +1479,7 @@ export class BattleRoyaleEngine {
         this.playerGrounded = false;
       }
     } else if ((e.code === 'KeyO' || k === 'o') && !e.repeat) {
-      if (this.dropState !== 'ground') return;
+      if (this.dropState !== 'ground' || this.gameMode === 'air_combat') return;
       if (
         this.activeVehicle &&
         this.activeVehicle.kind !== 'boat' &&
@@ -1525,7 +1620,8 @@ export class BattleRoyaleEngine {
     // In air_combat cockpit mode, mouse steers the aircraft nose directly (forward-locked view)
     if (this.gameMode === 'air_combat' && this.activeVehicle?.kind === 'airplane') {
       const v = this.activeVehicle;
-      const airSens = 0.0019 * this.sensitivity * fovScale;
+      const turnMult = getAirplaneClassMeta(v.variant as AirplaneVariant).turnRateMult;
+      const airSens = 0.0019 * this.sensitivity * fovScale * turnMult;
       let dx = 0;
       let dy = 0;
       if (this.pointerLocked) {
@@ -2293,8 +2389,10 @@ export class BattleRoyaleEngine {
       const veh = this.world.vehicles[i];
       if (veh.destroyed || veh === this.activeVehicle) continue;
       const dx = veh.x - _aimOrigin.x;
-      const dy = veh.y + veh.height * 0.5 - _aimOrigin.y;
+      if (dx > maxRange || dx < -maxRange) continue;
       const dz = veh.z - _aimOrigin.z;
+      if (dz > maxRange || dz < -maxRange) continue;
+      const dy = veh.y + veh.height * 0.5 - _aimOrigin.y;
       const proj = dx * _camForward.x + dy * _camForward.y + dz * _camForward.z;
       if (proj < 4 || proj > bestDist) continue;
       const perpSq = dx * dx + dy * dy + dz * dz - proj * proj;
@@ -2359,7 +2457,10 @@ export class BattleRoyaleEngine {
     }
 
     const isAirCombatLaser = this.gameMode === 'air_combat' && v.kind === 'airplane';
-    v.gunCooldown = isAirCombatLaser ? 0.115 : 0.125;
+    const airClassMeta = isAirCombatLaser
+      ? getAirplaneClassMeta(v.variant as AirplaneVariant)
+      : null;
+    v.gunCooldown = airClassMeta ? airClassMeta.laserCooldown : 0.125;
     const spread = isAirCombatLaser ? 0.0018 : this.isAiming ? 0.004 : 0.0085;
     for (const sideSign of [-1, 1]) {
       this.computeAircraftMuzzleAndTarget(v, sideSign, false);
@@ -2385,7 +2486,7 @@ export class BattleRoyaleEngine {
         dz * inv,
         isAirCombatLaser ? 420 : 320,
         isAirCombatLaser ? 650 : 540,
-        isAirCombatLaser ? 34 : 28,
+        airClassMeta ? airClassMeta.laserDamage : 28,
         0,
         'Vous',
         'cyclone_ar',
@@ -2399,69 +2500,60 @@ export class BattleRoyaleEngine {
 
   private tryVehicleFireRocket() {
     const v = this.activeVehicle;
-    if (
-      !v ||
-      v.destroyed ||
-      !v.hasWeapons ||
-      !v.hasRockets ||
-      v.rocketCooldown > 0 ||
-      !this.playerAlive
-    ) {
+    if (!v || v.destroyed || !v.hasWeapons || !v.hasRockets || !this.playerAlive) {
       return;
     }
 
     if (this.gameMode === 'air_combat' && v.kind === 'airplane') {
-      v.rocketCooldown = AIR_HOMING_COOLDOWN_SEC;
-      const lockedUid = this.airLocked && this.airLockTargetUid !== null ? this.airLockTargetUid : null;
-      if (lockedUid !== null) {
-        this.computeAircraftMuzzleAndTarget(v, 0, true);
-        this.spawnImpactParticles(_muzzlePos.x, _muzzlePos.y, _muzzlePos.z, 0x22ffaa, 6);
-        this.spawnProjectile(
-          _muzzlePos.x,
-          _muzzlePos.y,
-          _muzzlePos.z,
-          _shotDir.x,
-          _shotDir.y,
-          _shotDir.z,
-          290,
-          900,
-          250,
-          0,
-          'Vous',
-          'thunder_shotgun',
-          true,
-          'Laser Autoguidé',
-          lockedUid,
-        );
-        this.shotsFired++;
-      } else {
-        for (const sideSign of [-1, 1]) {
-          this.computeAircraftMuzzleAndTarget(v, sideSign, true);
-          this.spawnImpactParticles(_muzzlePos.x, _muzzlePos.y, _muzzlePos.z, 0x34d399, 4);
-          this.spawnProjectile(
-            _muzzlePos.x,
-            _muzzlePos.y,
-            _muzzlePos.z,
-            _shotDir.x,
-            _shotDir.y,
-            _shotDir.z,
-            250,
-            660,
-            115,
-            0,
-            'Vous',
-            'thunder_shotgun',
-            true,
-            'Roquettes Laser',
-            null,
-          );
-          this.shotsFired++;
-        }
+      if (v.rocketCooldown > 0) {
+        this.airMissileWarnReason = 'cooldown';
+        this.airMissileWarnTimer = 1.4;
+        this.emitHud();
+        return;
       }
+      if (!this.airLocked || this.airLockTargetUid === null) {
+        this.airMissileWarnReason = 'need_lock';
+        this.airMissileWarnTimer = 1.4;
+        this.emitHud();
+        return;
+      }
+
+      const lockedUid = this.airLockTargetUid;
+      const airMapScale = this.getAirMapScale();
+      v.rocketCooldown = AIR_HOMING_COOLDOWN_SEC;
+      this.airLockTargetUid = null;
+      this.airLockSeconds = 0;
+      this.airLocked = false;
+      this.autoAimLocked = false;
+      this.airMissileWarnReason = 'none';
+      this.airMissileWarnTimer = 0;
+
+      this.computeAircraftMuzzleAndTarget(v, 0, true);
+      this.spawnImpactParticles(_muzzlePos.x, _muzzlePos.y, _muzzlePos.z, 0x22ffaa, 7);
+      this.spawnProjectile(
+        _muzzlePos.x,
+        _muzzlePos.y,
+        _muzzlePos.z,
+        _shotDir.x,
+        _shotDir.y,
+        _shotDir.z,
+        330,
+        airMapScale > 1 ? 1400 : 950,
+        280,
+        0,
+        'Vous',
+        'thunder_shotgun',
+        true,
+        'Missile Autoguidé',
+        lockedUid,
+      );
+      this.shotsFired++;
       this.sound.playRocketLaunch();
       this.emitHud();
       return;
     }
+
+    if (v.rocketCooldown > 0) return;
 
     v.rocketCooldown = 2.4;
 
@@ -2507,64 +2599,92 @@ export class BattleRoyaleEngine {
     weaponLabel?: string,
     homingTargetVehicleUid: number | null = null,
   ) {
+    let slot: ActiveProjectile | null = null;
     for (let i = 0; i < this.projectiles.length; i++) {
       const p = this.projectiles[i];
       if (!p.active) {
-        p.active = true;
-        p.x = x;
-        p.y = y;
-        p.z = z;
-        p.vx = dx * speed;
-        p.vy = dy * speed;
-        p.vz = dz * speed;
-        p.distTraveled = 0;
-        p.maxRange = maxRange;
-        p.damage = damage;
-        p.shooterId = shooterId;
-        p.shooterName = shooterName;
-        p.weaponId = weaponId;
-        p.isRocket = isRocket;
-        p.weaponLabel = weaponLabel;
-        p.homingTargetVehicleUid = homingTargetVehicleUid;
-
-        const mat = p.mesh.material as THREE.MeshBasicMaterial;
-        const isNaval20mm = weaponLabel === 'Canon 20mm Naval';
-        const isAir20mm = weaponLabel === 'Canons 20mm';
-        const isHomingLaser = weaponLabel === 'Laser Autoguidé';
-        const isLaserBolt = weaponLabel === 'Canons Laser';
-        const isLaserRocket = weaponLabel === 'Roquettes Laser';
-        mat.color.setHex(
-          isHomingLaser
-            ? 0x22ffaa
-            : isLaserRocket
-              ? 0x34d399
-              : isLaserBolt
-                ? shooterId === 0
-                  ? 0x4ade80
-                  : 0xff3b5c
-                : isRocket
-                  ? 0xf97316
-                  : isNaval20mm
-                    ? 0x38bdf8
-                    : isAir20mm
-                      ? 0xfde047
-                      : shooterId === 0
-                        ? 0xfef08a
-                        : WEAPON_SPECS[weaponId].accentHex,
-        );
-        p.mesh.scale.set(
-          isHomingLaser ? 3.5 : isLaserRocket ? 3.1 : isLaserBolt ? 2.85 : isRocket ? 2.8 : isAir20mm ? 2.35 : isNaval20mm ? 1.85 : 1.35,
-          isHomingLaser ? 3.5 : isLaserRocket ? 3.1 : isLaserBolt ? 2.85 : isRocket ? 2.8 : isAir20mm ? 2.35 : isNaval20mm ? 1.85 : 1.35,
-          isHomingLaser ? 6.5 : isLaserRocket ? 4.8 : isLaserBolt ? 4.8 : isRocket ? 3.2 : isAir20mm ? 2.15 : isNaval20mm ? 1.85 : 1.15,
-        );
-        p.mesh.position.set(x, y, z);
-        _shotDir.set(dx, dy, dz);
-        _quatTmp.setFromUnitVectors(_zAxis, _shotDir);
-        p.mesh.quaternion.copy(_quatTmp);
-        p.mesh.visible = true;
-        return;
+        slot = p;
+        break;
       }
     }
+    if (!slot) {
+      const distToPlayerSq =
+        (x - this.playerPos.x) * (x - this.playerPos.x) +
+        (z - this.playerPos.z) * (z - this.playerPos.z);
+      const isPriorityShot = shooterId === 0 || distToPlayerSq < 440 * 440;
+      if (isPriorityShot) {
+        let bestDistSq = -1;
+        for (let i = 0; i < this.projectiles.length; i++) {
+          const cand = this.projectiles[i];
+          if (cand.shooterId === 0) continue;
+          const dSq =
+            (cand.x - this.playerPos.x) * (cand.x - this.playerPos.x) +
+            (cand.z - this.playerPos.z) * (cand.z - this.playerPos.z);
+          if (dSq > bestDistSq) {
+            bestDistSq = dSq;
+            slot = cand;
+          }
+        }
+        if (slot && bestDistSq < distToPlayerSq && shooterId !== 0) {
+          slot = null;
+        }
+      }
+    }
+    if (!slot) return;
+    const p = slot;
+    p.active = true;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.vx = dx * speed;
+    p.vy = dy * speed;
+    p.vz = dz * speed;
+    p.distTraveled = 0;
+    p.maxRange = maxRange;
+    p.damage = damage;
+    p.shooterId = shooterId;
+    p.shooterName = shooterName;
+    p.weaponId = weaponId;
+    p.isRocket = isRocket;
+    p.weaponLabel = weaponLabel;
+    p.homingTargetVehicleUid = homingTargetVehicleUid;
+
+    const mat = p.mesh.material as THREE.MeshBasicMaterial;
+    const isNaval20mm = weaponLabel === 'Canon 20mm Naval';
+    const isAir20mm = weaponLabel === 'Canons 20mm';
+    const isHomingLaser =
+      weaponLabel === 'Missile Autoguidé' || weaponLabel === 'Laser Autoguidé';
+    const isLaserBolt = weaponLabel === 'Canons Laser';
+    const isLaserRocket = weaponLabel === 'Roquettes Laser';
+    mat.color.setHex(
+      isHomingLaser
+        ? 0x22ffaa
+        : isLaserRocket
+          ? 0x34d399
+          : isLaserBolt
+            ? shooterId === 0
+              ? 0x4ade80
+              : 0xff3b5c
+            : isRocket
+              ? 0xf97316
+              : isNaval20mm
+                ? 0x38bdf8
+                : isAir20mm
+                  ? 0xfde047
+                  : shooterId === 0
+                    ? 0xfef08a
+                    : WEAPON_SPECS[weaponId].accentHex,
+    );
+    p.mesh.scale.set(
+      isHomingLaser ? 3.5 : isLaserRocket ? 3.1 : isLaserBolt ? 2.85 : isRocket ? 2.8 : isAir20mm ? 2.35 : isNaval20mm ? 1.85 : 1.35,
+      isHomingLaser ? 3.5 : isLaserRocket ? 3.1 : isLaserBolt ? 2.85 : isRocket ? 2.8 : isAir20mm ? 2.35 : isNaval20mm ? 1.85 : 1.35,
+      isHomingLaser ? 6.5 : isLaserRocket ? 4.8 : isLaserBolt ? 4.8 : isRocket ? 3.2 : isAir20mm ? 2.15 : isNaval20mm ? 1.85 : 1.15,
+    );
+    p.mesh.position.set(x, y, z);
+    _shotDir.set(dx, dy, dz);
+    _quatTmp.setFromUnitVectors(_zAxis, _shotDir);
+    p.mesh.quaternion.copy(_quatTmp);
+    p.mesh.visible = true;
   }
 
   private spawnShellEjection(x: number, y: number, z: number) {
@@ -2623,7 +2743,7 @@ export class BattleRoyaleEngine {
       const p = this.projectiles[i];
       if (!p.active) continue;
 
-      // 15s-locked homing laser steering in 3D space
+      // 10s-locked dedicated auto-homing missile steering in 3D space
       if (p.homingTargetVehicleUid != null) {
         let targetVeh: VehicleEntity | null = null;
         for (let vi = 0; vi < this.world.vehicles.length; vi++) {
@@ -2634,7 +2754,7 @@ export class BattleRoyaleEngine {
           }
         }
         if (targetVeh) {
-          const curSpeed = Math.hypot(p.vx, p.vy, p.vz) || 290;
+          const curSpeed = Math.hypot(p.vx, p.vy, p.vz) || 330;
           _homingDesiredDir.set(
             targetVeh.x - p.x,
             targetVeh.y + targetVeh.height * 0.5 - p.y,
@@ -2643,7 +2763,7 @@ export class BattleRoyaleEngine {
           if (_homingDesiredDir.lengthSq() > 0.01) {
             _homingDesiredDir.normalize();
             const invSpd = 1 / curSpeed;
-            const turnBlend = Math.min(1, dt * 6.5);
+            const turnBlend = Math.min(1, dt * 8.5);
             const nx = p.vx * invSpd + (_homingDesiredDir.x - p.vx * invSpd) * turnBlend;
             const ny = p.vy * invSpd + (_homingDesiredDir.y - p.vy * invSpd) * turnBlend;
             const nz = p.vz * invSpd + (_homingDesiredDir.z - p.vz * invSpd) * turnBlend;
@@ -2708,9 +2828,16 @@ export class BattleRoyaleEngine {
       }
 
       // Check Bots (skip bots protected inside a vehicle — hits register on vehicle hull first)
+      const botPreReach = hitDist + 3.5;
       for (let bIdx = 0; bIdx < this.bots.length; bIdx++) {
         const bot = this.bots[bIdx];
         if (!bot.alive || bot.id === p.shooterId || bot.dropState === 'bus' || bot.vehicleUid !== null) {
+          continue;
+        }
+        if (
+          Math.abs(bot.pos.x - p.x) > botPreReach ||
+          Math.abs(bot.pos.z - p.z) > botPreReach
+        ) {
           continue;
         }
         const botCrouching = bot.hp < 40 && bot.mode === 'combat';
@@ -2733,14 +2860,26 @@ export class BattleRoyaleEngine {
       }
 
       // Check intact vehicles (bullets spark & deal damage to armor; airborne jets get wider wingspan hitbox)
+      const vehPreReach = hitDist + 22;
       for (let vIdx = 0; vIdx < this.world.vehicles.length; vIdx++) {
         const veh = this.world.vehicles[vIdx];
         if (veh.destroyed) continue;
         if (veh === this.activeVehicle && p.shooterId === 0) continue;
+        if (
+          Math.abs(veh.x - p.x) > vehPreReach ||
+          Math.abs(veh.z - p.z) > vehPreReach
+        ) {
+          continue;
+        }
         const isFlyingPlane = veh.kind === 'airplane' && veh.airborne;
-        const hitRad = isFlyingPlane ? veh.radius * 1.65 : veh.radius;
-        const hitH = isFlyingPlane ? veh.height + 0.6 : veh.height;
-        _vehPosTmp.set(veh.x, veh.y, veh.z);
+        const isPlayerAir = veh === this.activeVehicle && isFlyingPlane;
+        const hitRad = isPlayerAir
+          ? veh.radius * 1.85
+          : isFlyingPlane
+            ? veh.radius * 1.65
+            : veh.radius;
+        const hitH = isPlayerAir ? veh.height + 1.1 : isFlyingPlane ? veh.height + 0.6 : veh.height;
+        _vehPosTmp.set(veh.x, isFlyingPlane ? veh.y - 0.35 : veh.y, veh.z);
         const d = segmentVsCharacter(
           p.x,
           p.y,
@@ -2768,7 +2907,7 @@ export class BattleRoyaleEngine {
           this.explodeRocket(hx, hy, hz, p.shooterId, p.shooterName, p.weaponLabel || 'Roquettes');
         } else {
           this.spawnImpactParticles(hx, hy, hz, 0xfef08a, 5);
-          this.damageVehicle(hitVehicle, p.damage, p.shooterId, p.shooterName);
+          this.damageVehicle(hitVehicle, p.damage, p.shooterId, p.shooterName, p.x, p.z);
         }
         p.active = false;
         p.mesh.visible = false;
@@ -2812,7 +2951,7 @@ export class BattleRoyaleEngine {
 
       if (p.isRocket && Math.random() < dt * 42) {
         const trailHex =
-          p.weaponLabel === 'Laser Autoguidé'
+          p.weaponLabel === 'Missile Autoguidé' || p.weaponLabel === 'Laser Autoguidé'
             ? Math.random() < 0.6
               ? 0x22ffaa
               : 0xfacc15
@@ -2913,11 +3052,13 @@ export class BattleRoyaleEngine {
     }
 
     if (this.world) {
-      const baseVehDmg = weaponLabel === 'Laser Autoguidé' ? 260 : 135;
+      const baseVehDmg =
+        weaponLabel === 'Missile Autoguidé' || weaponLabel === 'Laser Autoguidé' ? 280 : 135;
       for (let i = 0; i < this.world.vehicles.length; i++) {
         const veh = this.world.vehicles[i];
         if (veh.destroyed) continue;
         if (veh === this.activeVehicle && shooterId === 0) continue;
+        if (Math.abs(veh.x - x) > 25 || Math.abs(veh.z - z) > 25) continue;
         const d = Math.hypot(veh.x - x, veh.z - z);
         if (d <= blastRadius + veh.radius && Math.abs(veh.y + 1.0 - y) <= 9.5) {
           const falloff = Math.max(0.35, 1 - d / (blastRadius + veh.radius));
@@ -3015,13 +3156,23 @@ export class BattleRoyaleEngine {
     bot.rig.root.visible = false;
     bot.gliderGroup.visible = false;
     if (bot.vehicleUid !== null && this.world) {
-      for (let i = 0; i < this.world.vehicles.length; i++) {
-        if (this.world.vehicles[i].uid === bot.vehicleUid && this.world.vehicles[i].occupantBotId === bot.id) {
-          this.world.vehicles[i].occupantBotId = null;
-          break;
+      if (bot.vehicleRef && bot.vehicleRef.uid === bot.vehicleUid) {
+        if (bot.vehicleRef.occupantBotId === bot.id) {
+          bot.vehicleRef.occupantBotId = null;
+        }
+      } else {
+        for (let i = 0; i < this.world.vehicles.length; i++) {
+          if (
+            this.world.vehicles[i].uid === bot.vehicleUid &&
+            this.world.vehicles[i].occupantBotId === bot.id
+          ) {
+            this.world.vehicles[i].occupantBotId = null;
+            break;
+          }
         }
       }
       bot.vehicleUid = null;
+      bot.vehicleRef = null;
     }
     this.spawnImpactParticles(bot.pos.x, bot.pos.y + 1.0, bot.pos.z, 0xf59e0b, 12);
 
@@ -3195,13 +3346,14 @@ export class BattleRoyaleEngine {
         if (this.storm.phase < STORM_PHASES.length) {
           this.storm.phase++;
           const nextRule = STORM_PHASES[this.storm.phase - 1];
+          const scaledTargetRadius = nextRule.targetRadius * this.getAirMapScale();
           this.storm.phaseTimer = nextRule.waitSec;
-          const maxShift = Math.max(0, this.storm.currentRadius - nextRule.targetRadius) * 0.55;
+          const maxShift = Math.max(0, this.storm.currentRadius - scaledTargetRadius) * 0.55;
           const ang = Math.random() * Math.PI * 2;
           const shift = Math.random() * maxShift;
           this.storm.nextCenterX = this.storm.currentCenterX + Math.cos(ang) * shift;
           this.storm.nextCenterZ = this.storm.currentCenterZ + Math.sin(ang) * shift;
-          this.storm.nextRadius = nextRule.targetRadius;
+          this.storm.nextRadius = scaledTargetRadius;
         } else {
           this.storm.phaseTimer = 999;
         }
@@ -3700,6 +3852,8 @@ export class BattleRoyaleEngine {
     dmg: number,
     attackerId: number,
     attackerName: string,
+    attackerX?: number,
+    attackerZ?: number,
   ) {
     if (v.destroyed || dmg <= 0) return;
     v.hp = Math.max(0, v.hp - dmg);
@@ -3707,6 +3861,27 @@ export class BattleRoyaleEngine {
       this.hitMarkerKind = v.hp <= 0 ? 'elim' : 'body';
       this.hitMarkerTimer = v.hp <= 0 ? 0.35 : 0.16;
       this.sound.playHit(false, v.hp <= 0);
+    } else if (v === this.activeVehicle && this.playerAlive) {
+      this.damageFlash = attackerId > 0 ? 1.0 : 0.72;
+      if (attackerX !== undefined && attackerZ !== undefined) {
+        const attackerAngle = Math.atan2(
+          attackerX - this.playerPos.x,
+          attackerZ - this.playerPos.z,
+        );
+        this.damageDirectionAngle = attackerAngle - this.camYaw;
+      }
+      this.sound.playDamageTaken();
+      if (attackerId > 0) {
+        let bleed = Math.max(2, Math.round(dmg * 0.24));
+        if (this.playerShield > 0) {
+          const absorbed = Math.min(this.playerShield, bleed);
+          this.playerShield -= absorbed;
+          bleed -= absorbed;
+        }
+        if (bleed > 0) {
+          this.playerHp = Math.max(1, this.playerHp - bleed);
+        }
+      }
     }
     if (v.hp <= 0) {
       this.explodeVehicle(v, attackerId, attackerName);
@@ -4237,7 +4412,14 @@ export class BattleRoyaleEngine {
         v.fuel = Math.max(0, v.fuel - burn * dt);
       }
 
-      const maxSpeed = boost ? 62 : 48;
+      const airClassMeta = airOnly ? getAirplaneClassMeta(v.variant as AirplaneVariant) : null;
+      const maxSpeed = airClassMeta
+        ? boost
+          ? airClassMeta.boostSpeed
+          : airClassMeta.maxSpeed
+        : boost
+          ? 62
+          : 48;
       if (throttle > 0 && engineRunning) {
         v.speed = Math.min(maxSpeed, v.speed + (boost ? 24 : 17) * dt);
       } else if (throttle < 0 && (engineRunning || v.airborne)) {
@@ -4252,7 +4434,9 @@ export class BattleRoyaleEngine {
         else v.speed -= Math.sign(v.speed) * drag;
       }
 
-      const yawRate = v.airborne ? 1.35 : 1.15 * Math.min(1, Math.abs(v.speed) / 6);
+      const turnMult = airClassMeta ? airClassMeta.turnRateMult : 1;
+      const yawRate =
+        (v.airborne ? 1.35 : 1.15 * Math.min(1, Math.abs(v.speed) / 6)) * turnMult;
       const yawDelta = steerInput * yawRate * dt;
       v.yaw += yawDelta;
       if (airOnly) {
@@ -4289,11 +4473,13 @@ export class BattleRoyaleEngine {
           v.pitch = THREE.MathUtils.damp(v.pitch, 0.01, 1.3, dt);
         }
 
+        const airMapScale = airOnly ? this.getAirMapScale() : 1;
+        const maxAirAlt = airOnly ? (airMapScale > 1 ? 225 : 182) : 165;
         const horizSpd = v.speed * Math.cos(v.pitch);
         const vertSpd = v.speed * Math.sin(v.pitch);
         _vehPosTmp.set(
           v.x + Math.sin(v.yaw) * horizSpd * dt,
-          Math.min(airOnly ? 182 : 165, v.y + vertSpd * dt),
+          Math.min(maxAirAlt, v.y + vertSpd * dt),
           v.z + Math.cos(v.yaw) * horizSpd * dt,
         );
 
@@ -4321,10 +4507,11 @@ export class BattleRoyaleEngine {
         v.y = _vehPosTmp.y;
         v.z = _vehPosTmp.z;
 
-        // Soft airspace perimeter turnback
+        // Soft airspace perimeter turnback (scaled 3x when air_combat uses >= 400 bots)
+        const airTurnRadius = 745 * airMapScale;
         const distFromCenter = Math.hypot(v.x, v.z);
-        if (distFromCenter > 745) {
-          const s = 745 / distFromCenter;
+        if (distFromCenter > airTurnRadius) {
+          const s = airTurnRadius / distFromCenter;
           v.x *= s;
           v.z *= s;
           v.yaw += Math.PI * 0.35 * dt;
@@ -4704,6 +4891,13 @@ export class BattleRoyaleEngine {
   }
 
   private updateAirCombatLock(v: VehicleEntity, dt: number) {
+    if (this.airMissileWarnTimer > 0) {
+      this.airMissileWarnTimer = Math.max(0, this.airMissileWarnTimer - dt);
+      if (this.airMissileWarnTimer <= 0) {
+        this.airMissileWarnReason = 'none';
+      }
+    }
+
     if (!this.world || !this.playerAlive || this.phase !== 'playing') {
       this.airLockTargetUid = null;
       this.airLockSeconds = 0;
@@ -4720,6 +4914,7 @@ export class BattleRoyaleEngine {
     const ox = v.x;
     const oy = v.y + 2.5;
     const oz = v.z;
+    const maxLockDist = this.getAirMapScale() > 1 ? 760 : 580;
 
     let bestCandidate: VehicleEntity | null = null;
     let bestScore = Infinity;
@@ -4729,10 +4924,12 @@ export class BattleRoyaleEngine {
       if (cand === v || cand.destroyed || cand.kind !== 'airplane') continue;
 
       const dx = cand.x - ox;
-      const dy = cand.y + cand.height * 0.5 - oy;
+      if (dx > maxLockDist || dx < -maxLockDist) continue;
       const dz = cand.z - oz;
+      if (dz > maxLockDist || dz < -maxLockDist) continue;
+      const dy = cand.y + cand.height * 0.5 - oy;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist < 10 || dist > 580) continue;
+      if (dist < 10 || dist > maxLockDist) continue;
 
       const inv = 1 / dist;
       const nx = dx * inv;
@@ -5021,37 +5218,56 @@ export class BattleRoyaleEngine {
     this.waterBumpTex.offset.y = (this.waterBumpTex.offset.y + dt * 0.01) % 1;
 
     if (this.phase === 'menu') {
-      // Live 3D rotating showcase of the selected hero overlooking the island
       const t = this.clock.elapsedTime;
       const px = this.playerPos.x;
       const py = this.playerPos.y;
       const pz = this.playerPos.z;
-      if (this.playerRig) {
-        this.playerRig.root.visible = true;
-        this.playerRig.root.position.set(px, py, pz);
-        this.playerRig.root.rotation.y = Math.sin(t * 0.55) * 0.55 + t * 0.36;
-        animateCharacterRig(
-          this.playerRig,
-          {
-            horizSpeed: 0,
-            isGrounded: true,
-            isSprinting: false,
-            isCrouching: false,
-            isAiming: false,
-            recoil: 0,
-            aimPitch: 0,
-          },
-          dt,
-          t,
-          0,
-        );
+      if (this.gameMode === 'air_combat' && this.menuAirplane) {
+        if (this.playerRig) this.playerRig.root.visible = false;
+        this.menuAirplane.yaw = 0.55 + t * 0.36;
+        this.menuAirplane.roll = Math.sin(t * 0.85) * 0.14;
+        this.menuAirplane.pitch = Math.sin(t * 0.55) * 0.05;
+        this.menuAirplane.propSpin += 18 * dt;
+        this.syncVehicleTransform(this.menuAirplane);
+        this.camera.position.set(px - 10.2, py + 4.4, pz + 13.8);
+        this.camera.lookAt(px + 3.2, py + 1.8, pz);
+      } else {
+        // Live 3D rotating showcase of the selected hero overlooking the island
+        if (this.playerRig) {
+          this.playerRig.root.visible = true;
+          this.playerRig.root.position.set(px, py, pz);
+          this.playerRig.root.rotation.y = Math.sin(t * 0.55) * 0.55 + t * 0.36;
+          animateCharacterRig(
+            this.playerRig,
+            {
+              horizSpeed: 0,
+              isGrounded: true,
+              isSprinting: false,
+              isCrouching: false,
+              isAiming: false,
+              recoil: 0,
+              aimPitch: 0,
+            },
+            dt,
+            t,
+            0,
+          );
+        }
+        this.camera.position.set(px - 0.52, py + 1.48, pz + 3.45);
+        this.camera.lookAt(px + 0.85, py + 1.02, pz);
       }
-      this.camera.position.set(px - 0.52, py + 1.48, pz + 3.45);
-      this.camera.lookAt(px + 0.85, py + 1.02, pz);
       this.updateChestsAndLoot(dt);
     } else if (this.phase === 'playing') {
       this.elapsed += dt;
+      this.prevPlayerPos.copy(this.playerPos);
       this.updatePlayer(dt);
+      if (dt > 0.0001) {
+        this.playerVel.set(
+          (this.playerPos.x - this.prevPlayerPos.x) / dt,
+          (this.playerPos.y - this.prevPlayerPos.y) / dt,
+          (this.playerPos.z - this.prevPlayerPos.z) / dt,
+        );
+      }
       if (this.phase === 'playing' && this.dropState !== 'bus') {
         this.updateStorm(dt);
       }
@@ -5061,8 +5277,10 @@ export class BattleRoyaleEngine {
           dt,
           elapsed: this.elapsed,
           gameMode: this.gameMode,
+          mapScale: this.getAirMapScale(),
           playerAlive: this.playerAlive && this.dropState === 'ground',
           playerPos: this.playerPos,
+          playerVel: this.playerVel,
           cameraPos: this.camera.position,
           storm: this.storm,
           world: this.world,
@@ -5089,42 +5307,76 @@ export class BattleRoyaleEngine {
           onBotFire: this.handleBotFire,
           onBotSyncVehicle: (veh) => this.syncVehicleTransform(veh),
           onBotVehicleFire: (veh, bot, targetPos) => {
-            const dx = targetPos.x - veh.x;
-            const dy = targetPos.y + 1.0 - (veh.y + 1.6);
-            const dz = targetPos.z - veh.z;
-            const dLen = Math.hypot(dx, dy, dz) || 1;
-            const spread = veh.kind === 'boat' ? 0.022 : 0.032;
-            const dirX = dx / dLen + (Math.random() - 0.5) * spread;
-            const dirY = dy / dLen + (Math.random() - 0.5) * spread;
-            const dirZ = dz / dLen + (Math.random() - 0.5) * spread;
-            const inv = 1 / (Math.hypot(dirX, dirY, dirZ) || 1);
-
-            const ox = veh.x + dirX * inv * 3.2;
-            const oy = veh.y + (veh.kind === 'boat' ? 1.8 : 0.8);
-            const oz = veh.z + dirZ * inv * 3.2;
             const isAirDogfight = this.gameMode === 'air_combat' && veh.kind === 'airplane';
+            const projSpeed = veh.kind === 'boat' ? 350 : isAirDogfight ? 380 : 295;
 
-            this.spawnProjectile(
-              ox,
-              oy,
-              oz,
-              dirX * inv,
-              dirY * inv,
-              dirZ * inv,
-              veh.kind === 'boat' ? 350 : isAirDogfight ? 360 : 280,
-              isAirDogfight ? 380 : 270,
-              veh.kind === 'boat' ? 22 : isAirDogfight ? 14 : 16,
-              bot.id,
-              bot.name,
-              veh.kind === 'boat' ? 'bolt_carbine' : 'cyclone_ar',
-              false,
-              veh.kind === 'boat'
-                ? 'Canon 20mm Naval'
-                : isAirDogfight
-                  ? 'Canons Laser'
-                  : 'Canons 20mm',
-            );
-            const distP = Math.hypot(ox - this.playerPos.x, oz - this.playerPos.z);
+            // Compute target velocity for predictive lead so moving aircraft/boats are genuinely hit
+            let tvx = 0;
+            let tvy = 0;
+            let tvz = 0;
+            if (bot.targetId === 0) {
+              tvx = this.playerVel.x;
+              tvy = this.playerVel.y;
+              tvz = this.playerVel.z;
+            } else if (bot.targetId && bot.targetId > 0) {
+              const tBot = this.bots[bot.targetId - 1];
+              const tVeh = tBot?.vehicleRef;
+              if (tVeh && !tVeh.destroyed) {
+                const cosP = Math.cos(tVeh.pitch);
+                tvx = Math.sin(tVeh.yaw) * tVeh.speed * cosP;
+                tvy = Math.sin(tVeh.pitch) * tVeh.speed;
+                tvz = Math.cos(tVeh.yaw) * tVeh.speed * cosP;
+              }
+            }
+
+            const rawDx = targetPos.x - veh.x;
+            const rawDy = targetPos.y + (veh.kind === 'airplane' ? 0.2 : 0.9) - (veh.y + 1.0);
+            const rawDz = targetPos.z - veh.z;
+            const rawDist = Math.hypot(rawDx, rawDy, rawDz) || 1;
+            const leadTime = Math.min(0.9, rawDist / projSpeed) * (bot.targetId === 0 ? 0.88 : 0.82);
+
+            const dx = rawDx + tvx * leadTime;
+            const dy = rawDy + tvy * leadTime;
+            const dz = rawDz + tvz * leadTime;
+            const dLen = Math.hypot(dx, dy, dz) || 1;
+            const spread = veh.kind === 'boat' ? 0.017 : isAirDogfight ? 0.014 : 0.02;
+
+            const wingOffsets = isAirDogfight ? [-3.4, 3.4] : [0];
+            const rightX = Math.cos(veh.yaw);
+            const rightZ = -Math.sin(veh.yaw);
+            for (let wi = 0; wi < wingOffsets.length; wi++) {
+              const sideOff = wingOffsets[wi];
+              const dirX = dx / dLen + (Math.random() - 0.5) * spread;
+              const dirY = dy / dLen + (Math.random() - 0.5) * spread * 0.8;
+              const dirZ = dz / dLen + (Math.random() - 0.5) * spread;
+              const inv = 1 / (Math.hypot(dirX, dirY, dirZ) || 1);
+
+              const ox = veh.x + dirX * inv * 3.4 + rightX * sideOff;
+              const oy = veh.y + (veh.kind === 'boat' ? 1.8 : 0.9);
+              const oz = veh.z + dirZ * inv * 3.4 + rightZ * sideOff;
+
+              this.spawnProjectile(
+                ox,
+                oy,
+                oz,
+                dirX * inv,
+                dirY * inv,
+                dirZ * inv,
+                projSpeed,
+                isAirDogfight ? 410 : 280,
+                veh.kind === 'boat' ? 22 : isAirDogfight ? 11 : 16,
+                bot.id,
+                bot.name,
+                veh.kind === 'boat' ? 'bolt_carbine' : 'cyclone_ar',
+                false,
+                veh.kind === 'boat'
+                  ? 'Canon 20mm Naval'
+                  : isAirDogfight
+                    ? 'Canons Laser'
+                    : 'Canons 20mm',
+              );
+            }
+            const distP = Math.hypot(veh.x - this.playerPos.x, veh.z - this.playerPos.z);
             if (distP < 110) {
               this.sound.playShoot('cyclone_ar', Math.max(0.05, 1 - distP / 110) * 0.45);
             }
@@ -5248,7 +5500,9 @@ export class BattleRoyaleEngine {
       killFeed: [...this.killFeed],
       poiName:
         this.gameMode === 'air_combat'
-          ? 'Ciel · Îlots Flottants'
+          ? this.getAirMapScale() > 1
+            ? 'Ciel ×3 · Îlots Flottants'
+            : 'Ciel · Îlots Flottants'
           : getNearestPOIName(this.playerPos.x, this.playerPos.z),
       botCount: this.botCount,
       dropState: this.dropState,
@@ -5291,6 +5545,8 @@ export class BattleRoyaleEngine {
       isRefueling: this.isRefueling,
       gasStationName: this.nearbyGasStationName,
       characterSkin: this.characterSkin,
+      airplaneVariant: this.airplaneVariant,
+      mapScale: this.getAirMapScale(),
       airCockpit: this.buildAirCockpitHudState(),
       lastMatchResult: this.lastMatchResult,
       stats: this.finalStats,
@@ -5308,48 +5564,98 @@ export class BattleRoyaleEngine {
       return null;
     }
 
+    const v = this.activeVehicle;
+    const mapScale = this.getAirMapScale();
+    const radarRangeMeters = mapScale > 1 ? 1150 : 650;
+    const fwdX = Math.sin(v.yaw);
+    const fwdZ = Math.cos(v.yaw);
+    const rightX = -Math.cos(v.yaw);
+    const rightZ = Math.sin(v.yaw);
+
     this.camera.updateMatrixWorld();
     const targets: AirCockpitTargetBlip[] = [];
+    const radarBlips: AirRadarBlip[] = [];
+    let frontEnemyCount = 0;
+    let rearEnemyCount = 0;
+    let nearestRearMeters: number | null = null;
+
     for (let i = 0; i < this.world.vehicles.length; i++) {
       const veh = this.world.vehicles[i];
-      if (veh === this.activeVehicle || veh.destroyed || veh.kind !== 'airplane') continue;
-      const dist = Math.hypot(
-        veh.x - this.activeVehicle.x,
-        veh.y - this.activeVehicle.y,
-        veh.z - this.activeVehicle.z,
-      );
-      if (dist > 780) continue;
+      if (veh === v || veh.destroyed || veh.kind !== 'airplane') continue;
 
-      _projTmp.set(veh.x, veh.y + 1.4, veh.z).project(this.camera);
-      if (_projTmp.z < -1 || _projTmp.z > 1) continue;
-      const sx = (_projTmp.x + 1) * 0.5;
-      const sy = (1 - _projTmp.y) * 0.5;
-      if (sx < 0.04 || sx > 0.96 || sy < 0.06 || sy > 0.94) continue;
+      const dx = veh.x - v.x;
+      const dz = veh.z - v.z;
+      const dy = veh.y - v.y;
+      if (Math.abs(dx) > radarRangeMeters || Math.abs(dz) > radarRangeMeters) continue;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > radarRangeMeters) continue;
 
-      targets.push({
+      const fwdDot = dx * fwdX + dz * fwdZ;
+      const rightDot = dx * rightX + dz * rightZ;
+      const isBehind = fwdDot < 0;
+      const distMeters = Math.round(dist);
+
+      if (isBehind) {
+        rearEnemyCount++;
+        if (nearestRearMeters === null || distMeters < nearestRearMeters) {
+          nearestRearMeters = distMeters;
+        }
+      } else {
+        frontEnemyCount++;
+      }
+
+      radarBlips.push({
         uid: veh.uid,
-        screenX: sx,
-        screenY: sy,
-        distMeters: Math.round(dist),
+        relX: THREE.MathUtils.clamp(rightDot / radarRangeMeters, -1, 1),
+        relZ: THREE.MathUtils.clamp(fwdDot / radarRangeMeters, -1, 1),
+        isBehind,
+        distMeters,
         isLockTarget: veh.uid === this.airLockTargetUid,
-        hpRatio: veh.maxHp > 0 ? Math.max(0, Math.min(1, veh.hp / veh.maxHp)) : 0,
       });
+
+      if (dist <= 780) {
+        _projTmp.set(veh.x, veh.y + 1.4, veh.z).project(this.camera);
+        if (_projTmp.z >= -1 && _projTmp.z <= 1) {
+          const sx = (_projTmp.x + 1) * 0.5;
+          const sy = (1 - _projTmp.y) * 0.5;
+          if (sx >= 0.04 && sx <= 0.96 && sy >= 0.06 && sy <= 0.94) {
+            targets.push({
+              uid: veh.uid,
+              screenX: sx,
+              screenY: sy,
+              distMeters,
+              isLockTarget: veh.uid === this.airLockTargetUid,
+              hpRatio: veh.maxHp > 0 ? Math.max(0, Math.min(1, veh.hp / veh.maxHp)) : 0,
+            });
+          }
+        }
+      }
     }
 
     if (targets.length > 10) {
       targets.sort((a, b) => a.distMeters - b.distMeters);
       targets.length = 10;
     }
+    if (radarBlips.length > 36) {
+      radarBlips.sort((a, b) => a.distMeters - b.distMeters);
+      radarBlips.length = 36;
+    }
 
     return {
-      rollRad: this.activeVehicle.roll,
-      pitchRad: this.activeVehicle.pitch,
+      rollRad: v.roll,
+      pitchRad: v.pitch,
       lockTargetUid: this.airLockTargetUid,
       lockSeconds: this.airLockSeconds,
       lockRequiredSeconds: AIR_LOCK_REQUIRED_SEC,
       isLocked: this.airLocked,
-      missileCooldownSec: Math.max(0, this.activeVehicle.rocketCooldown),
+      missileCooldownSec: Math.max(0, v.rocketCooldown),
       missileMaxCooldownSec: AIR_HOMING_COOLDOWN_SEC,
+      missileWarnReason: this.airMissileWarnTimer > 0 ? this.airMissileWarnReason : 'none',
+      radarRangeMeters,
+      frontEnemyCount,
+      rearEnemyCount,
+      nearestRearMeters,
+      radarBlips,
       targets,
     };
   }

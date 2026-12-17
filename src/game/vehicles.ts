@@ -24,11 +24,22 @@ interface VehicleAssetCache {
   navRedMat: THREE.MeshBasicMaterial;
   navGreenMat: THREE.MeshBasicMaterial;
   exhaustGlowMat: THREE.MeshBasicMaterial;
+  exhaustRedMat: THREE.MeshBasicMaterial;
+  exhaustCyanMat: THREE.MeshBasicMaterial;
+  exhaustEmeraldMat: THREE.MeshBasicMaterial;
+  planeFuselageStdMat: THREE.MeshPhysicalMaterial;
+  planeFuselageGoldMat: THREE.MeshPhysicalMaterial;
+  planeFuselageStealthMat: THREE.MeshPhysicalMaterial;
+  planeFuselageTitanMat: THREE.MeshPhysicalMaterial;
+  planeAccentMats: Record<AirplaneVariant, THREE.MeshPhysicalMaterial>;
 
   // Airplane shared geos
   fuselageGeo: THREE.BufferGeometry;
   canopyGeo: THREE.BufferGeometry;
   wingHalfGeo: THREE.BufferGeometry;
+  deltaWingHalfGeo: THREE.BufferGeometry;
+  canardGeo: THREE.BufferGeometry;
+  wingTipRailGeo: THREE.BufferGeometry;
   wingletGeo: THREE.BufferGeometry;
   tailFinGeo: THREE.BufferGeometry;
   hStabGeo: THREE.BufferGeometry;
@@ -266,6 +277,9 @@ function getVehicleAssets(): VehicleAssetCache {
   const navRedMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
   const navGreenMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x22c55e }));
   const exhaustGlowMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+  const exhaustRedMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  const exhaustCyanMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+  const exhaustEmeraldMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x34d399 }));
 
   // --- AIRPLANE LATHE FUSELAGE (+Z forward, centered around y=1.85) ---
   // Lathe revolves around Y axis; rotating X by +PI/2 maps +Y to +Z (nose)!
@@ -307,6 +321,43 @@ function getVehicleAssets(): VehicleAssetCache {
   wingHalfGeo.rotateX(Math.PI / 2);
   wingHalfGeo.translate(0, 0.18, 0);
   // RotateX(+PI/2): x2d -> +X, y2d -> +Z (swept back!), extrude -> -Y (+0.18 keeps bottom at 0)
+
+  // Broad Stealth Delta Half-Wing (Spectre F-22)
+  const deltaWingShape = new THREE.Shape();
+  deltaWingShape.moveTo(0, 2.35);
+  deltaWingShape.lineTo(6.9, -1.65);
+  deltaWingShape.lineTo(6.9, -3.1);
+  deltaWingShape.lineTo(0, -3.4);
+  deltaWingShape.closePath();
+  const deltaWingHalfGeo = trackGeo(
+    new THREE.ExtrudeGeometry(deltaWingShape, {
+      depth: 0.16,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.04,
+      bevelSegments: 1,
+    }),
+  );
+  deltaWingHalfGeo.rotateX(Math.PI / 2);
+  deltaWingHalfGeo.translate(0, 0.16, 0);
+
+  // Forward Canard Foreplane (Rapace Rouge)
+  const canardShape = new THREE.Shape();
+  canardShape.moveTo(0, 0.72);
+  canardShape.lineTo(2.1, -0.22);
+  canardShape.lineTo(2.1, -0.78);
+  canardShape.lineTo(0, -0.68);
+  canardShape.closePath();
+  const canardGeo = trackGeo(
+    new THREE.ExtrudeGeometry(canardShape, {
+      depth: 0.1,
+      bevelEnabled: false,
+    }),
+  );
+  canardGeo.rotateX(Math.PI / 2);
+  canardGeo.translate(0, 0.1, 0);
+
+  const wingTipRailGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.22, 2.35));
 
   // Sculpted Upturned Winglet
   const wingletShape = new THREE.Shape();
@@ -711,6 +762,90 @@ function getVehicleAssets(): VehicleAssetCache {
   const boatScopeBellGeo = trackGeo(new THREE.CylinderGeometry(0.115, 0.07, 0.24, 10));
   boatScopeBellGeo.rotateX(Math.PI / 2);
 
+  const planeFuselageStdMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: fuselageTex,
+      color: 0xffffff,
+      roughness: 0.24,
+      metalness: 0.52,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.14,
+    }),
+  );
+  const planeFuselageGoldMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: fuselageTex,
+      color: 0xfef3c7,
+      roughness: 0.24,
+      metalness: 0.52,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.14,
+    }),
+  );
+  const planeFuselageStealthMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0f172a,
+      roughness: 0.44,
+      metalness: 0.68,
+      clearcoat: 0.22,
+      clearcoatRoughness: 0.35,
+    }),
+  );
+  const planeFuselageTitanMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: fuselageTex,
+      color: 0x94a3b8,
+      roughness: 0.26,
+      metalness: 0.64,
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.15,
+    }),
+  );
+  const planeAccentMats: Record<AirplaneVariant, THREE.MeshPhysicalMaterial> = {
+    jet_blue: trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x1d4ed8,
+        roughness: 0.28,
+        metalness: 0.42,
+        clearcoat: 0.75,
+      }),
+    ),
+    jet_red: trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xb91c1c,
+        roughness: 0.28,
+        metalness: 0.42,
+        clearcoat: 0.75,
+      }),
+    ),
+    bush_gold: trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xd97706,
+        roughness: 0.28,
+        metalness: 0.42,
+        clearcoat: 0.75,
+      }),
+    ),
+    stealth_black: trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0ea5e9,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.22,
+        roughness: 0.22,
+        metalness: 0.75,
+        clearcoat: 0.85,
+      }),
+    ),
+    interceptor_emerald: trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x059669,
+        roughness: 0.24,
+        metalness: 0.48,
+        clearcoat: 0.8,
+      }),
+    ),
+  };
+
   cachedAssets = {
     geometries,
     materials,
@@ -726,9 +861,20 @@ function getVehicleAssets(): VehicleAssetCache {
     navRedMat,
     navGreenMat,
     exhaustGlowMat,
+    exhaustRedMat,
+    exhaustCyanMat,
+    exhaustEmeraldMat,
+    planeFuselageStdMat,
+    planeFuselageGoldMat,
+    planeFuselageStealthMat,
+    planeFuselageTitanMat,
+    planeAccentMats,
     fuselageGeo,
     canopyGeo,
     wingHalfGeo,
+    deltaWingHalfGeo,
+    canardGeo,
+    wingTipRailGeo,
     wingletGeo,
     tailFinGeo,
     hStabGeo,
@@ -826,8 +972,9 @@ export function createAirplaneEntity(
   z: number,
   yaw: number,
   variant: AirplaneVariant,
-  perVehicleMaterials: THREE.Material[],
+  _perVehicleMaterials: THREE.Material[],
   castShadows = true,
+  lightweight = false,
 ): VehicleEntity {
   const assets = getVehicleAssets();
   const group = new THREE.Group();
@@ -837,24 +984,20 @@ export function createAirplaneEntity(
   const visualPivot = new THREE.Group();
   group.add(visualPivot);
 
-  const fuselageMat = new THREE.MeshPhysicalMaterial({
-    map: assets.textures[0],
-    color: variant === 'bush_gold' ? 0xfef3c7 : 0xffffff,
-    roughness: 0.24,
-    metalness: 0.52,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.14,
-  });
-
-  const accentHex =
-    variant === 'jet_blue' ? 0x1d4ed8 : variant === 'jet_red' ? 0xb91c1c : 0xd97706;
-  const accentMat = new THREE.MeshPhysicalMaterial({
-    color: accentHex,
-    roughness: 0.28,
-    metalness: 0.42,
-    clearcoat: 0.75,
-  });
-  perVehicleMaterials.push(fuselageMat, accentMat);
+  const fuselageMat =
+    variant === 'bush_gold'
+      ? assets.planeFuselageGoldMat
+      : variant === 'stealth_black'
+        ? assets.planeFuselageStealthMat
+        : variant === 'interceptor_emerald'
+          ? assets.planeFuselageTitanMat
+          : assets.planeFuselageStdMat;
+  const accentMat = assets.planeAccentMats[variant];
+  const isStealth = variant === 'stealth_black';
+  const isRed = variant === 'jet_red';
+  const isEmerald = variant === 'interceptor_emerald';
+  const wingGeo = isStealth ? assets.deltaWingHalfGeo : assets.wingHalfGeo;
+  const wingMat = isStealth ? assets.planeFuselageStealthMat : isEmerald ? accentMat : fuselageMat;
 
   // 1. Sleek tapered fuselage
   const fuselage = new THREE.Mesh(assets.fuselageGeo, fuselageMat);
@@ -869,95 +1012,156 @@ export function createAirplaneEntity(
   visualPivot.add(canopy);
 
   // 3. Swept-Back Left (+X) & Right (-X) Main Airfoil Wings + Winglets + Navigation Strobes
-  const portWing = new THREE.Mesh(assets.wingHalfGeo, fuselageMat);
+  const portWing = new THREE.Mesh(wingGeo, wingMat);
   portWing.position.set(0.65, 1.52, 0);
+  if (variant === 'bush_gold') portWing.scale.set(1.06, 1, 1.05);
   portWing.rotation.z = 0.045;
   portWing.castShadow = castShadows;
   portWing.receiveShadow = castShadows;
   visualPivot.add(portWing);
 
-  const starWing = new THREE.Mesh(assets.wingHalfGeo, fuselageMat);
-  starWing.scale.x = -1;
+  const starWing = new THREE.Mesh(wingGeo, wingMat);
+  starWing.scale.x = variant === 'bush_gold' ? -1.06 : -1;
+  if (variant === 'bush_gold') starWing.scale.z = 1.05;
   starWing.position.set(-0.65, 1.52, 0);
   starWing.rotation.z = -0.045;
   starWing.castShadow = castShadows;
   starWing.receiveShadow = castShadows;
   visualPivot.add(starWing);
 
-  const wingletL = new THREE.Mesh(assets.wingletGeo, accentMat);
-  wingletL.position.set(7.98, 1.88, -1.52);
-  wingletL.rotation.z = -0.18;
-  visualPivot.add(wingletL);
+  // Forward canard foreplanes on Rapace Rouge supersonic interceptor
+  if (isRed) {
+    const canardL = new THREE.Mesh(assets.canardGeo, accentMat);
+    canardL.position.set(0.68, 1.82, 4.05);
+    const canardR = new THREE.Mesh(assets.canardGeo, accentMat);
+    canardR.scale.x = -1;
+    canardR.position.set(-0.68, 1.82, 4.05);
+    visualPivot.add(canardL, canardR);
+  }
 
-  const wingletR = new THREE.Mesh(assets.wingletGeo, accentMat);
-  wingletR.position.set(-7.98, 1.88, -1.52);
-  wingletR.rotation.z = 0.18;
-  visualPivot.add(wingletR);
+  // Wingtip winglets or laser rails depending on class
+  if (isEmerald) {
+    for (const sx of [-7.92, 7.92]) {
+      const rail = new THREE.Mesh(assets.wingTipRailGeo, assets.darkTrimMat);
+      rail.position.set(sx, 1.82, -0.92);
+      visualPivot.add(rail);
+    }
+  } else if (!isStealth) {
+    const wingletL = new THREE.Mesh(assets.wingletGeo, accentMat);
+    wingletL.position.set(7.98, 1.88, -1.52);
+    wingletL.rotation.z = -0.18;
+    visualPivot.add(wingletL);
 
-  const navL = new THREE.Mesh(assets.navBulbGeo, assets.navRedMat);
-  navL.position.set(8.08, 2.8, -0.95);
-  const navR = new THREE.Mesh(assets.navBulbGeo, assets.navGreenMat);
-  navR.position.set(-8.08, 2.8, -0.95);
-  visualPivot.add(navL, navR);
+    const wingletR = new THREE.Mesh(assets.wingletGeo, accentMat);
+    wingletR.position.set(-7.98, 1.88, -1.52);
+    wingletR.rotation.z = 0.18;
+    visualPivot.add(wingletR);
+  }
 
-  // 4. Swept Vertical Tail Fin + Horizontal Stabilizers
-  const tailFin = new THREE.Mesh(assets.tailFinGeo, accentMat);
-  tailFin.position.set(0, 2.3, -5.35);
-  tailFin.castShadow = castShadows;
-  visualPivot.add(tailFin);
+  if (!lightweight) {
+    const navL = new THREE.Mesh(assets.navBulbGeo, assets.navRedMat);
+    navL.position.set(isStealth ? 7.4 : 8.08, isStealth ? 1.8 : 2.8, -0.95);
+    const navR = new THREE.Mesh(assets.navBulbGeo, assets.navGreenMat);
+    navR.position.set(isStealth ? -7.4 : -8.08, isStealth ? 1.8 : 2.8, -0.95);
+    visualPivot.add(navL, navR);
+  }
 
-  const hStabL = new THREE.Mesh(assets.hStabGeo, accentMat);
+  // 4. Tail Fin Configuration (single, twin angled V-tail, stealth twin canted, or triple fin)
+  if (isRed || isStealth) {
+    const finTilt = isStealth ? 0.34 : -0.4;
+    const finMat = isStealth ? assets.planeFuselageStealthMat : accentMat;
+    const tailL = new THREE.Mesh(assets.tailFinGeo, finMat);
+    tailL.position.set(0.68, 2.15, -5.35);
+    tailL.rotation.z = finTilt;
+    tailL.castShadow = castShadows;
+    const tailR = new THREE.Mesh(assets.tailFinGeo, finMat);
+    tailR.position.set(-0.68, 2.15, -5.35);
+    tailR.rotation.z = -finTilt;
+    tailR.castShadow = castShadows;
+    visualPivot.add(tailL, tailR);
+  } else {
+    const tailFin = new THREE.Mesh(assets.tailFinGeo, accentMat);
+    tailFin.position.set(0, 2.3, -5.35);
+    tailFin.castShadow = castShadows;
+    visualPivot.add(tailFin);
+    if (isEmerald) {
+      for (const sx of [-2.45, 2.45]) {
+        const subFin = new THREE.Mesh(assets.wingletGeo, fuselageMat);
+        subFin.position.set(sx, 2.25, -6.25);
+        subFin.scale.set(1, 1.35, 1.15);
+        visualPivot.add(subFin);
+      }
+    }
+  }
+
+  const hStabMat = isStealth ? assets.planeFuselageStealthMat : accentMat;
+  const hStabL = new THREE.Mesh(assets.hStabGeo, hStabMat);
   hStabL.position.set(0.25, 2.15, -5.85);
   hStabL.castShadow = castShadows;
-  const hStabR = new THREE.Mesh(assets.hStabGeo, accentMat);
+  const hStabR = new THREE.Mesh(assets.hStabGeo, hStabMat);
   hStabR.scale.x = -1;
   hStabR.position.set(-0.25, 2.15, -5.85);
   hStabR.castShadow = castShadows;
   visualPivot.add(hStabL, hStabR);
 
   // 5. Cabin portholes along both fuselage sides
-  for (let zOff = -2.2; zOff <= 2.6; zOff += 0.95) {
-    for (const sx of [-1.13, 1.13]) {
-      const p = new THREE.Mesh(assets.portholeGeo, assets.glassMat);
-      p.position.set(sx, 2.04, zOff);
-      visualPivot.add(p);
+  if (!lightweight && !isStealth) {
+    for (let zOff = -2.2; zOff <= 2.6; zOff += 0.95) {
+      for (const sx of [-1.13, 1.13]) {
+        const p = new THREE.Mesh(assets.portholeGeo, assets.glassMat);
+        p.position.set(sx, 2.04, zOff);
+        visualPivot.add(p);
+      }
     }
   }
 
   // 6. Twin Under-Wing Turbofans with Spinning Rotors + Glowing Exhausts
   const spinParts: THREE.Object3D[] = [];
-  for (const sx of [-3.15, 3.15]) {
-    const pylon = new THREE.Mesh(assets.pylonGeo, assets.darkTrimMat);
-    pylon.position.set(sx, 1.45, 0.55);
-    visualPivot.add(pylon);
+  const exhaustMat = isRed
+    ? assets.exhaustRedMat
+    : isStealth
+      ? assets.exhaustCyanMat
+      : isEmerald
+        ? assets.exhaustEmeraldMat
+        : assets.exhaustGlowMat;
+  const nacX = isStealth ? 2.15 : 3.15;
+  const nacY = isStealth ? 1.48 : 1.08;
+  for (const sx of [-nacX, nacX]) {
+    if (!lightweight && !isStealth) {
+      const pylon = new THREE.Mesh(assets.pylonGeo, assets.darkTrimMat);
+      pylon.position.set(sx, 1.45, 0.55);
+      visualPivot.add(pylon);
+    }
 
-    const nac = new THREE.Mesh(assets.nacelleGeo, accentMat);
-    nac.position.set(sx, 1.08, 0.72);
+    const nac = new THREE.Mesh(assets.nacelleGeo, isStealth ? assets.darkTrimMat : accentMat);
+    nac.position.set(sx, nacY, 0.72);
     nac.castShadow = castShadows;
     visualPivot.add(nac);
 
-    const lip = new THREE.Mesh(assets.intakeRingGeo, assets.chromeMat);
-    lip.position.set(sx, 1.08, 1.92);
-    visualPivot.add(lip);
+    if (!lightweight) {
+      const lip = new THREE.Mesh(assets.intakeRingGeo, isStealth ? accentMat : assets.chromeMat);
+      lip.position.set(sx, nacY, 1.92);
+      visualPivot.add(lip);
 
-    const fanGroup = new THREE.Group();
-    fanGroup.position.set(sx, 1.08, 1.72);
-    for (let b = 0; b < 3; b++) {
-      const blade = new THREE.Mesh(assets.fanBladeGeo, assets.chromeMat);
-      blade.rotation.z = (b / 3) * Math.PI;
-      fanGroup.add(blade);
+      const fanGroup = new THREE.Group();
+      fanGroup.position.set(sx, nacY, 1.72);
+      for (let b = 0; b < 3; b++) {
+        const blade = new THREE.Mesh(assets.fanBladeGeo, assets.chromeMat);
+        blade.rotation.z = (b / 3) * Math.PI;
+        fanGroup.add(blade);
+      }
+      visualPivot.add(fanGroup);
+      spinParts.push(fanGroup);
     }
-    visualPivot.add(fanGroup);
-    spinParts.push(fanGroup);
 
-    const exhaust = new THREE.Mesh(assets.exhaustConeGeo, assets.exhaustGlowMat);
-    exhaust.position.set(sx, 1.08, -0.58);
+    const exhaust = new THREE.Mesh(assets.exhaustConeGeo, exhaustMat);
+    exhaust.position.set(sx, nacY, -0.58);
     visualPivot.add(exhaust);
   }
 
   // Optional nose propeller on bush_gold sport plane
   let nosePropGroup: THREE.Group | null = null;
-  if (variant === 'bush_gold') {
+  if (variant === 'bush_gold' && !lightweight) {
     const noseProp = new THREE.Group();
     noseProp.position.set(0, 1.88, 7.25);
     const spinner = new THREE.Mesh(assets.spinnerGeo, accentMat);
@@ -975,46 +1179,52 @@ export function createAirplaneEntity(
 
   // 7. Tricycle Landing Gear grounded cleanly at y = 0
   const wheelMeshes: THREE.Object3D[] = [];
-  const gearCoords: [number, number][] = [
-    [0, 4.65],
-    [-1.55, -0.35],
-    [1.55, -0.35],
-  ];
-  for (const [gx, gz] of gearCoords) {
-    const strut = new THREE.Mesh(assets.gearStrutGeo, assets.chromeMat);
-    strut.position.set(gx, 0.76, gz);
-    visualPivot.add(strut);
+  if (!lightweight) {
+    const gearCoords: [number, number][] = [
+      [0, 4.65],
+      [-1.55, -0.35],
+      [1.55, -0.35],
+    ];
+    for (const [gx, gz] of gearCoords) {
+      const strut = new THREE.Mesh(assets.gearStrutGeo, assets.chromeMat);
+      strut.position.set(gx, 0.76, gz);
+      visualPivot.add(strut);
 
-    const wheelGroup = new THREE.Group();
-    wheelGroup.position.set(gx, 0.32, gz);
-    const tire = new THREE.Mesh(assets.planeTireGeo, assets.tireMat);
-    tire.castShadow = castShadows;
-    const hub = new THREE.Mesh(assets.planeHubGeo, assets.rimMat);
-    wheelGroup.add(tire, hub);
-    visualPivot.add(wheelGroup);
-    wheelMeshes.push(wheelGroup);
+      const wheelGroup = new THREE.Group();
+      wheelGroup.position.set(gx, 0.32, gz);
+      const tire = new THREE.Mesh(assets.planeTireGeo, assets.tireMat);
+      tire.castShadow = castShadows;
+      const hub = new THREE.Mesh(assets.planeHubGeo, assets.rimMat);
+      wheelGroup.add(tire, hub);
+      visualPivot.add(wheelGroup);
+      wheelMeshes.push(wheelGroup);
+    }
   }
 
   // 8. Under-Wing Twin 20mm Autocannons + Rocket Launcher Pods
-  for (const sx of [-4.75, 4.75]) {
-    const gunPod = new THREE.Mesh(assets.gunPodBodyGeo, assets.darkTrimMat);
-    gunPod.position.set(sx, 1.32, 0.72);
-    const gunBarrel = new THREE.Mesh(assets.gunBarrelGeo, assets.chromeMat);
-    gunBarrel.position.set(sx, 1.32, 1.85);
-    visualPivot.add(gunPod, gunBarrel);
-  }
-  for (const sx of [-6.05, 6.05]) {
-    const rPod = new THREE.Mesh(assets.rocketPodGeo, accentMat);
-    rPod.position.set(sx, 1.24, 0.28);
-    const rCap = new THREE.Mesh(assets.rocketCapGeo, assets.darkTrimMat);
-    rCap.position.set(sx, 1.24, 0.96);
-    visualPivot.add(rPod, rCap);
+  if (!lightweight) {
+    for (const sx of [-4.75, 4.75]) {
+      const gunPod = new THREE.Mesh(assets.gunPodBodyGeo, assets.darkTrimMat);
+      gunPod.position.set(sx, 1.32, 0.72);
+      const gunBarrel = new THREE.Mesh(assets.gunBarrelGeo, assets.chromeMat);
+      gunBarrel.position.set(sx, 1.32, 1.85);
+      visualPivot.add(gunPod, gunBarrel);
+    }
+    for (const sx of [-6.05, 6.05]) {
+      const rPod = new THREE.Mesh(assets.rocketPodGeo, accentMat);
+      rPod.position.set(sx, 1.24, 0.28);
+      const rCap = new THREE.Mesh(assets.rocketCapGeo, assets.darkTrimMat);
+      rCap.position.set(sx, 1.24, 0.96);
+      visualPivot.add(rPod, rCap);
+    }
   }
 
   const labelMap: Record<AirplaneVariant, string> = {
-    jet_blue: 'Jet Horizon Bleu',
-    jet_red: 'Jet Rapace Rouge',
-    bush_gold: 'Avion Sport Or',
+    jet_blue: 'Falcon Bleu',
+    jet_red: 'Rapace Rouge',
+    bush_gold: 'Voltigeur Or',
+    stealth_black: 'Spectre F-22',
+    interceptor_emerald: 'Éclair Émeraude',
   };
 
   return {

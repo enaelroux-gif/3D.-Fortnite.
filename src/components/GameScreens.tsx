@@ -1,7 +1,11 @@
 import { Car, Check, Crosshair, Crown, Download, Lock, Plane, Play, RotateCcw, ShieldAlert, SlidersHorizontal, Sparkles, UserCheck, Users } from 'lucide-react';
 import {
+  AIR_COMBAT_BOT_OPTIONS,
+  AIRPLANE_CLASSES,
+  BATTLE_ROYALE_BOT_OPTIONS,
   CHARACTER_SKINS,
   GAME_MODES,
+  type AirplaneVariant,
   type BotCountOption,
   type CharacterSkinId,
   type GameMode,
@@ -9,14 +13,19 @@ import {
   type LastMatchResult,
 } from '../game/types';
 
-const BOT_COUNT_OPTIONS: { value: BotCountOption; label: string }[] = [
-  { value: 0, label: 'Sans bots' },
-  { value: 25, label: '25 bots' },
-  { value: 50, label: '50 bots' },
-  { value: 75, label: '75 bots' },
-  { value: 100, label: '100 bots' },
-  { value: 200, label: '200 bots' },
-];
+function getBotOptionsForMode(mode: GameMode): { value: BotCountOption; label: string; tag?: string }[] {
+  if (mode === 'air_combat') {
+    return AIR_COMBAT_BOT_OPTIONS.map((value) => ({
+      value,
+      label: `${value} bots`,
+      tag: value >= 400 ? '×3' : undefined,
+    }));
+  }
+  return BATTLE_ROYALE_BOT_OPTIONS.map((value) => ({
+    value,
+    label: value === 0 ? 'Sans bots' : `${value} bots`,
+  }));
+}
 
 function formatDuration(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -168,9 +177,90 @@ function CharacterEmblem({ skinId }: { skinId: CharacterSkinId }) {
   );
 }
 
+function AirplaneEmblem({ variant }: { variant: AirplaneVariant }) {
+  if (variant === 'stealth_black') {
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="h-12 w-12 shrink-0 rounded-xl border border-cyan-400/45 bg-slate-950 p-1"
+        aria-hidden="true"
+      >
+        <polygon points="32,6 37,20 58,42 54,48 39,42 36,56 32,52 28,56 25,42 10,48 6,42 27,20" fill="#0f172a" stroke="#22d3ee" strokeWidth="1.4" />
+        <polygon points="32,12 35,23 32,27 29,23" fill="#22d3ee" opacity="0.85" />
+        <line x1="25" y1="53" x2="28" y2="59" stroke="#22d3ee" strokeWidth="2.2" strokeLinecap="round" />
+        <line x1="39" y1="53" x2="36" y2="59" stroke="#22d3ee" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (variant === 'jet_red') {
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="h-12 w-12 shrink-0 rounded-xl border border-rose-400/45 bg-slate-950 p-1"
+        aria-hidden="true"
+      >
+        {/* Forward canards */}
+        <polygon points="32,16 42,22 39,25 32,22 25,25 22,22" fill="#dc2626" />
+        {/* Main swept wings */}
+        <polygon points="32,24 58,40 56,45 36,39 36,48 45,54 43,57 32,52 21,57 19,54 28,48 28,39 8,45 6,40" fill="#f8fafc" stroke="#dc2626" strokeWidth="1.2" />
+        {/* Fuselage & crimson V-tail */}
+        <polygon points="32,6 36,24 35,54 32,57 29,54 28,24" fill="#dc2626" />
+        <ellipse cx="32" cy="18" rx="2.4" ry="5" fill="#fde047" />
+      </svg>
+    );
+  }
+  if (variant === 'bush_gold') {
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="h-12 w-12 shrink-0 rounded-xl border border-amber-400/50 bg-slate-950 p-1"
+        aria-hidden="true"
+      >
+        {/* Spinning prop blur */}
+        <line x1="20" y1="9" x2="44" y2="9" stroke="#fde047" strokeWidth="2.4" strokeLinecap="round" />
+        {/* Broad aerobatic wings */}
+        <polygon points="32,21 59,31 58,38 35,34 35,48 44,54 42,57 32,53 22,57 20,54 29,48 29,34 6,38 5,31" fill="#fef3c7" stroke="#d97706" strokeWidth="1.3" />
+        {/* Gold fuselage */}
+        <polygon points="32,9 36,21 35,53 32,56 29,53 28,21" fill="#d97706" />
+        <ellipse cx="32" cy="21" rx="2.5" ry="4.5" fill="#0f172a" />
+      </svg>
+    );
+  }
+  if (variant === 'interceptor_emerald') {
+    return (
+      <svg
+        viewBox="0 0 64 64"
+        className="h-12 w-12 shrink-0 rounded-xl border border-emerald-400/45 bg-slate-950 p-1"
+        aria-hidden="true"
+      >
+        {/* Wingtip rails */}
+        <line x1="7" y1="34" x2="7" y2="48" stroke="#6ee7b7" strokeWidth="2.2" strokeLinecap="round" />
+        <line x1="57" y1="34" x2="57" y2="48" stroke="#6ee7b7" strokeWidth="2.2" strokeLinecap="round" />
+        {/* Swept emerald wings */}
+        <polygon points="32,22 57,38 55,44 36,39 36,48 46,55 44,58 32,53 20,58 18,55 28,48 28,39 9,44 7,38" fill="#059669" stroke="#6ee7b7" strokeWidth="1.1" />
+        {/* Titanium fuselage */}
+        <polygon points="32,7 36,22 35,54 32,57 29,54 28,22" fill="#cbd5e1" />
+        <ellipse cx="32" cy="19" rx="2.3" ry="4.8" fill="#0f172a" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      className="h-12 w-12 shrink-0 rounded-xl border border-sky-400/45 bg-slate-950 p-1"
+      aria-hidden="true"
+    >
+      <polygon points="32,23 58,39 56,44 36,39 36,49 45,55 43,58 32,53 21,58 19,55 28,49 28,39 8,44 6,39" fill="#e2e8f0" stroke="#1d4ed8" strokeWidth="1.2" />
+      <polygon points="32,7 36,23 35,54 32,57 29,54 28,23" fill="#1d4ed8" />
+      <ellipse cx="32" cy="19" rx="2.3" ry="4.8" fill="#38bdf8" />
+    </svg>
+  );
+}
+
 interface MainMenuProps {
   gameMode: GameMode;
   characterSkin: CharacterSkinId;
+  airplaneVariant: AirplaneVariant;
   botCount: BotCountOption;
   autoAim: boolean;
   quality: GraphicsQuality;
@@ -178,6 +268,7 @@ interface MainMenuProps {
   lastMatchResult: LastMatchResult | null;
   onGameModeChange: (mode: GameMode) => void;
   onCharacterSkinChange: (skin: CharacterSkinId) => void;
+  onAirplaneVariantChange: (variant: AirplaneVariant) => void;
   onBotCountChange: (count: BotCountOption) => void;
   onAutoAimChange: (enabled: boolean) => void;
   onQualityChange: (q: GraphicsQuality) => void;
@@ -188,6 +279,7 @@ interface MainMenuProps {
 export function MainMenu({
   gameMode,
   characterSkin,
+  airplaneVariant,
   botCount,
   autoAim,
   quality,
@@ -195,6 +287,7 @@ export function MainMenu({
   lastMatchResult,
   onGameModeChange,
   onCharacterSkinChange,
+  onAirplaneVariantChange,
   onBotCountChange,
   onAutoAimChange,
   onQualityChange,
@@ -203,6 +296,8 @@ export function MainMenu({
 }: MainMenuProps) {
   const activeSkin =
     CHARACTER_SKINS.find((s) => s.id === characterSkin) ?? CHARACTER_SKINS[0];
+  const activePlane =
+    AIRPLANE_CLASSES.find((a) => a.id === airplaneVariant) ?? AIRPLANE_CLASSES[0];
   const isAirOnly = gameMode === 'air_combat';
 
   return (
@@ -214,11 +309,19 @@ export function MainMenu({
           Aperçu 3D en direct
         </div>
         <div className="font-display text-xl font-bold text-white leading-tight">
-          {activeSkin.name} · <span className="text-amber-400">{activeSkin.role}</span>
+          {isAirOnly ? (
+            <>
+              {activePlane.name} · <span className="text-sky-400">{activePlane.role}</span>
+            </>
+          ) : (
+            <>
+              {activeSkin.name} · <span className="text-amber-400">{activeSkin.role}</span>
+            </>
+          )}
         </div>
         <div className="text-xs text-slate-300">
           {isAirOnly
-            ? 'Pilote prêt pour le combat aérien en avion de chasse'
+            ? `${activePlane.maxHp} PV · Vitesse ${Math.round(activePlane.boostSpeed * 3.6)} km/h · Prêt au décollage`
             : 'Modèle prêt pour le saut du bus volant'}
         </div>
       </div>
@@ -249,7 +352,7 @@ export function MainMenu({
             </h1>
             <p className="max-w-xl text-xs sm:text-sm leading-relaxed text-slate-300">
               {isAirOnly
-                ? `Démarrez directement en plein vol aux commandes d’un avion dans un ciel infini parsemé de nuages et de morceaux de terre flottants — aucune carte au sol — et affrontez ${botCount === 0 ? 'le ciel en vol libre' : `jusqu’à ${botCount} avions IA`}.`
+                ? `Démarrez directement en plein vol aux commandes d’un avion dans un ciel infini parsemé de nuages et de morceaux de terre flottants${botCount >= 400 ? ' (carte agrandie ×3)' : ''} — et affrontez ${botCount} avions IA avec radar avant/arrière et missile autoguidé.`
                 : `Choisissez votre combattant, sautez du bus volant, pilotez avions, hélicoptères, bateaux et voitures, et affrontez ${botCount === 0 ? 'le terrain en solo' : `jusqu’à ${botCount} bots IA`}.`}
             </p>
           </div>
@@ -347,93 +450,167 @@ export function MainMenu({
             </div>
           )}
 
-          {/* Character selector */}
-          <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-3.5">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                <UserCheck className="h-3.5 w-3.5 text-cyan-400" />
-                Choix du personnage
-              </span>
-              <span className="text-[11px] text-slate-400">
-                Cliquez pour changer l’aperçu 3D
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {CHARACTER_SKINS.map((skin) => {
-                const selected = characterSkin === skin.id;
-                const isPhantom = skin.id === 'apex_phantom';
-                const isF1 = skin.id === 'f1_racer';
-                const isValkyrie = skin.id === 'valkyrie_prime';
-                return (
-                  <button
-                    key={skin.id}
-                    type="button"
-                    onClick={() => onCharacterSkinChange(skin.id)}
-                    className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
-                      selected
-                        ? isValkyrie
-                          ? 'border-purple-400 bg-purple-950/45 ring-1 ring-purple-400/75'
-                          : isF1
-                            ? 'border-rose-400 bg-rose-950/45 ring-1 ring-rose-400/75'
-                            : isPhantom
-                              ? 'border-cyan-400 bg-cyan-950/45 ring-1 ring-cyan-400/70'
-                              : 'border-sky-400 bg-sky-950/45 ring-1 ring-sky-400/70'
-                        : 'border-white/10 bg-slate-950/75 hover:border-white/25 hover:bg-slate-900/90'
-                    }`}
-                  >
-                    <CharacterEmblem skinId={skin.id} />
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-display text-base font-bold text-white leading-none truncate">
-                          {skin.name}
+          {/* Mode 2: 5 Airplane Models OR Mode 1: Character Skins */}
+          {isAirOnly ? (
+            <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <Plane className="h-3.5 w-3.5 text-sky-400" />
+                  Choix de l’avion (5 modèles)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Cliquez pour changer l’avion 3D
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {AIRPLANE_CLASSES.map((plane) => {
+                  const selected = airplaneVariant === plane.id;
+                  return (
+                    <button
+                      key={plane.id}
+                      type="button"
+                      onClick={() => onAirplaneVariantChange(plane.id)}
+                      className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                        selected
+                          ? 'border-sky-400 bg-sky-950/50 ring-1 ring-sky-400/75'
+                          : 'border-white/10 bg-slate-950/75 hover:border-white/25 hover:bg-slate-900/90'
+                      }`}
+                    >
+                      <AirplaneEmblem variant={plane.id} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-display text-base font-bold text-white leading-none truncate">
+                            {plane.name}
+                          </span>
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                              selected
+                                ? 'bg-sky-400/20 text-sky-200 border border-sky-400/50'
+                                : 'bg-slate-800 text-slate-300 border border-white/10'
+                            }`}
+                          >
+                            {selected && <Check className="h-2.5 w-2.5" />}
+                            {plane.badge}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-semibold text-sky-300 truncate">
+                          {plane.role}
                         </span>
+                        <span className="text-[10px] leading-snug text-slate-400">
+                          {plane.description}
+                        </span>
+                        <div className="mt-1 flex items-center gap-2 font-mono-num text-[10px] text-slate-300">
+                          <span>PV {plane.maxHp}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>Vit. {Math.round(plane.boostSpeed * 3.6)} km/h</span>
+                          <span aria-hidden="true">·</span>
+                          <span>Agil. {plane.agilityRating}/5</span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <UserCheck className="h-3.5 w-3.5 text-cyan-400" />
+                  Choix du personnage
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Cliquez pour changer l’aperçu 3D
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {CHARACTER_SKINS.map((skin) => {
+                  const selected = characterSkin === skin.id;
+                  const isPhantom = skin.id === 'apex_phantom';
+                  const isF1 = skin.id === 'f1_racer';
+                  const isValkyrie = skin.id === 'valkyrie_prime';
+                  return (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      onClick={() => onCharacterSkinChange(skin.id)}
+                      className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                        selected
+                          ? isValkyrie
+                            ? 'border-purple-400 bg-purple-950/45 ring-1 ring-purple-400/75'
+                            : isF1
+                              ? 'border-rose-400 bg-rose-950/45 ring-1 ring-rose-400/75'
+                              : isPhantom
+                                ? 'border-cyan-400 bg-cyan-950/45 ring-1 ring-cyan-400/70'
+                                : 'border-sky-400 bg-sky-950/45 ring-1 ring-sky-400/70'
+                          : 'border-white/10 bg-slate-950/75 hover:border-white/25 hover:bg-slate-900/90'
+                      }`}
+                    >
+                      <CharacterEmblem skinId={skin.id} />
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-display text-base font-bold text-white leading-none truncate">
+                            {skin.name}
+                          </span>
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                              isValkyrie
+                                ? 'bg-purple-500/25 text-purple-200 border border-purple-400/50'
+                                : isF1
+                                  ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                                  : isPhantom
+                                    ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/40'
+                                    : 'bg-slate-800 text-slate-300 border border-white/10'
+                            }`}
+                          >
+                            {selected && <Check className="h-2.5 w-2.5" />}
+                            {skin.badge}
+                          </span>
+                        </div>
                         <span
-                          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${
+                          className={`text-[11px] font-semibold truncate ${
                             isValkyrie
-                              ? 'bg-purple-500/25 text-purple-200 border border-purple-400/50'
+                              ? 'text-purple-300'
                               : isF1
-                                ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                                ? 'text-rose-300'
                                 : isPhantom
-                                  ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/40'
-                                  : 'bg-slate-800 text-slate-300 border border-white/10'
+                                  ? 'text-amber-300'
+                                  : 'text-sky-300'
                           }`}
                         >
-                          {selected && <Check className="h-2.5 w-2.5" />}
-                          {skin.badge}
+                          {skin.role}
+                        </span>
+                        <span className="text-[11px] leading-snug text-slate-400">
+                          {skin.description}
                         </span>
                       </div>
-                      <span
-                        className={`text-[11px] font-semibold truncate ${
-                          isValkyrie
-                            ? 'text-purple-300'
-                            : isF1
-                              ? 'text-rose-300'
-                              : isPhantom
-                                ? 'text-amber-300'
-                                : 'text-sky-300'
-                        }`}
-                      >
-                        {skin.role}
-                      </span>
-                      <span className="text-[11px] leading-snug text-slate-400">
-                        {skin.description}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Bot mode & Start-only Auto-Recalibration selector */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Bot mode (Mode 2 hides auto-aim selector) */}
+          <div className={`grid grid-cols-1 gap-3 ${isAirOnly ? '' : 'sm:grid-cols-2'}`}>
             <div className="flex flex-col justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-3.5">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
-                <Users className="h-3.5 w-3.5 text-sky-400" />
-                Nombre de bots
-              </span>
-              <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-slate-950 p-1">
-                {BOT_COUNT_OPTIONS.map((opt) => (
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
+                  <Users className="h-3.5 w-3.5 text-sky-400" />
+                  Nombre de bots
+                </span>
+                {isAirOnly && (
+                  <span className="text-[10px] font-semibold text-emerald-300">
+                    {botCount >= 400 ? 'Carte ×3 active' : '400+ = Carte ×3'}
+                  </span>
+                )}
+              </div>
+              <div
+                className={`grid gap-1.5 rounded-lg bg-slate-950 p-1 ${
+                  isAirOnly ? 'grid-cols-3 sm:grid-cols-5' : 'grid-cols-3'
+                }`}
+              >
+                {getBotOptionsForMode(gameMode).map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
@@ -445,46 +622,57 @@ export function MainMenu({
                     }`}
                   >
                     {opt.label}
+                    {opt.tag && (
+                      <span
+                        className={`ml-1 text-[10px] font-bold ${
+                          botCount === opt.value ? 'text-slate-900' : 'text-emerald-300'
+                        }`}
+                      >
+                        {opt.tag}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="flex flex-col justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-3.5">
-              <div className="flex flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
-                  <Crosshair className="h-3.5 w-3.5 text-emerald-400" />
-                  Recalibrage auto vers l’adversaire
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Activé au départ · Touche I pour couper/remettre en jeu
-                </span>
+            {!isAirOnly && (
+              <div className="flex flex-col justify-between gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-3.5">
+                <div className="flex flex-col gap-0.5">
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
+                    <Crosshair className="h-3.5 w-3.5 text-emerald-400" />
+                    Recalibrage auto vers l’adversaire
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Activé au départ · Touche I pour couper/remettre en jeu
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-950 p-1">
+                  <button
+                    type="button"
+                    onClick={() => onAutoAimChange(false)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      !autoAim
+                        ? 'bg-slate-700 text-white font-semibold'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Désactivé
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAutoAimChange(true)}
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      autoAim
+                        ? 'bg-emerald-500 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Activé
+                  </button>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-950 p-1">
-                <button
-                  type="button"
-                  onClick={() => onAutoAimChange(false)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    !autoAim
-                      ? 'bg-slate-700 text-white font-semibold'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  Désactivé
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onAutoAimChange(true)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    autoAim
-                      ? 'bg-emerald-500 text-slate-950 font-semibold'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  Activé
-                </button>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Controls grid */}
@@ -495,8 +683,8 @@ export function MainMenu({
                 <div className="text-slate-400">Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude</div>
               </div>
               <div>
-                <div className="font-semibold text-white">Lasers & Autoguidé</div>
-                <div className="text-slate-400">Clic G Lasers avant · Clic D Autoguidé (10s · 15s de visée)</div>
+                <div className="font-semibold text-white">Lasers & Missile Auto</div>
+                <div className="text-slate-400">Clic G Lasers avant · Clic D Missile autoguidé (10s blocage · 15s récup.)</div>
               </div>
               <div>
                 <div className="font-semibold text-white">Moteur & Essence</div>
@@ -577,7 +765,9 @@ export function MainMenu({
               className="flex flex-1 items-center justify-center gap-2.5 rounded-xl bg-amber-500 px-6 py-3.5 font-display text-2xl font-bold tracking-wide text-slate-950 hover:bg-amber-400 transition-colors cursor-pointer"
             >
               <Play className="h-6 w-6 fill-current" />
-              LANCER LA PARTIE ({activeSkin.name.toUpperCase()})
+              {isAirOnly
+                ? `LANCER LE VOL (${activePlane.name.toUpperCase()})`
+                : `LANCER LA PARTIE (${activeSkin.name.toUpperCase()})`}
             </button>
             <a
               href={`${import.meta.env.BASE_URL}horizon-royale.zip`}
@@ -598,6 +788,7 @@ export function MainMenu({
 interface PauseModalProps {
   gameMode: GameMode;
   characterSkin: CharacterSkinId;
+  airplaneVariant: AirplaneVariant;
   botCount: BotCountOption;
   autoAimAllowed: boolean;
   autoAimEnabled: boolean;
@@ -605,6 +796,7 @@ interface PauseModalProps {
   sensitivity: number;
   onGameModeChange: (mode: GameMode) => void;
   onCharacterSkinChange: (skin: CharacterSkinId) => void;
+  onAirplaneVariantChange: (variant: AirplaneVariant) => void;
   onBotCountChange: (count: BotCountOption) => void;
   onQualityChange: (q: GraphicsQuality) => void;
   onSensitivityChange: (val: number) => void;
@@ -616,6 +808,7 @@ interface PauseModalProps {
 export function PauseModal({
   gameMode,
   characterSkin,
+  airplaneVariant,
   botCount,
   autoAimAllowed,
   autoAimEnabled,
@@ -623,6 +816,7 @@ export function PauseModal({
   sensitivity,
   onGameModeChange,
   onCharacterSkinChange,
+  onAirplaneVariantChange,
   onBotCountChange,
   onQualityChange,
   onSensitivityChange,
@@ -630,12 +824,16 @@ export function PauseModal({
   onRestart,
   onReturnToMenu,
 }: PauseModalProps) {
+  const isAirOnly = gameMode === 'air_combat';
+
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-slate-950/75 p-6">
       <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/95 p-7 shadow-2xl">
         <h2 className="font-display text-3xl font-bold text-white">PARTIE EN PAUSE</h2>
         <p className="mt-1 text-xs text-slate-400">
-          Ajustez vos réglages ou recommencez avec un autre mode ou personnage.
+          {isAirOnly
+            ? 'Ajustez vos réglages ou recommencez avec un autre mode ou avion.'
+            : 'Ajustez vos réglages ou recommencez avec un autre mode ou personnage.'}
         </p>
 
         <div className="mt-5 flex flex-col gap-4 rounded-xl border border-white/10 bg-slate-900/70 p-4">
@@ -662,62 +860,95 @@ export function PauseModal({
               ))}
             </div>
           </div>
-          <div className="flex items-center justify-between rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-xs">
-            <span className="flex items-center gap-1.5 text-slate-300">
-              <Lock className="h-3.5 w-3.5 text-slate-400" />
-              Recalibrage auto
-            </span>
-            <span
-              className={`font-semibold ${
-                !autoAimAllowed
-                  ? 'text-slate-400'
+          {!isAirOnly && (
+            <div className="flex items-center justify-between rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-xs">
+              <span className="flex items-center gap-1.5 text-slate-300">
+                <Lock className="h-3.5 w-3.5 text-slate-400" />
+                Recalibrage auto
+              </span>
+              <span
+                className={`font-semibold ${
+                  !autoAimAllowed
+                    ? 'text-slate-400'
+                    : autoAimEnabled
+                      ? 'text-emerald-400'
+                      : 'text-amber-300'
+                }`}
+              >
+                {!autoAimAllowed
+                  ? 'Désactivé (verrouillé)'
                   : autoAimEnabled
-                    ? 'text-emerald-400'
-                    : 'text-amber-300'
-              }`}
-            >
-              {!autoAimAllowed
-                ? 'Désactivé (verrouillé)'
-                : autoAimEnabled
-                  ? 'Actif ([I] en jeu)'
-                  : 'Coupé ([I] en jeu)'}
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-200">
-              Personnage (prochaine partie)
-            </span>
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1">
-              {CHARACTER_SKINS.map((skin) => (
-                <button
-                  key={skin.id}
-                  type="button"
-                  onClick={() => onCharacterSkinChange(skin.id)}
-                  className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    characterSkin === skin.id
-                      ? skin.id === 'valkyrie_prime'
-                        ? 'bg-purple-500 text-white font-semibold'
-                        : skin.id === 'f1_racer'
-                          ? 'bg-rose-500 text-white font-semibold'
-                          : skin.id === 'apex_phantom'
-                            ? 'bg-cyan-400 text-slate-950 font-semibold'
-                            : 'bg-sky-500 text-slate-950 font-semibold'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {skin.name} · {skin.id === 'f1_racer' ? 'F1' : skin.id === 'valkyrie_prime' ? 'Valkyrie' : skin.role.split(' ')[0]}
-                </button>
-              ))}
+                    ? 'Actif ([I] en jeu)'
+                    : 'Coupé ([I] en jeu)'}
+              </span>
             </div>
-          </div>
+          )}
+
+          {isAirOnly ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-slate-200">
+                Avion (prochaine partie)
+              </span>
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1">
+                {AIRPLANE_CLASSES.map((plane) => (
+                  <button
+                    key={plane.id}
+                    type="button"
+                    onClick={() => onAirplaneVariantChange(plane.id)}
+                    className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      airplaneVariant === plane.id
+                        ? 'bg-sky-500 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {plane.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-slate-200">
+                Personnage (prochaine partie)
+              </span>
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1">
+                {CHARACTER_SKINS.map((skin) => (
+                  <button
+                    key={skin.id}
+                    type="button"
+                    onClick={() => onCharacterSkinChange(skin.id)}
+                    className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      characterSkin === skin.id
+                        ? skin.id === 'valkyrie_prime'
+                          ? 'bg-purple-500 text-white font-semibold'
+                          : skin.id === 'f1_racer'
+                            ? 'bg-rose-500 text-white font-semibold'
+                            : skin.id === 'apex_phantom'
+                              ? 'bg-cyan-400 text-slate-950 font-semibold'
+                              : 'bg-sky-500 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {skin.name} · {skin.id === 'f1_racer' ? 'F1' : skin.id === 'valkyrie_prime' ? 'Valkyrie' : skin.role.split(' ')[0]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-slate-200">
-              Nombre de bots (prochaine partie)
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-200">
+                Nombre de bots (prochaine partie)
+              </span>
+              {gameMode === 'air_combat' && (
+                <span className="text-[10px] font-semibold text-emerald-300">
+                  {botCount >= 400 ? 'Carte ×3' : '400+ = ×3'}
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-950 p-1">
-              {BOT_COUNT_OPTIONS.map((opt) => (
+              {getBotOptionsForMode(gameMode).map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
@@ -729,6 +960,15 @@ export function PauseModal({
                   }`}
                 >
                   {opt.value === 0 ? '0 bot' : `${opt.value} bots`}
+                  {opt.tag && (
+                    <span
+                      className={`ml-1 text-[9px] font-bold ${
+                        botCount === opt.value ? 'text-slate-900' : 'text-emerald-300'
+                      }`}
+                    >
+                      {opt.tag}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

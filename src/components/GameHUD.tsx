@@ -66,33 +66,37 @@ export function GameHUD({
 
       {/* TOP ROW */}
       <div className="relative flex items-start justify-between gap-4">
-        {/* Top-Left: Minimap & Zone Status */}
-        <div className="flex flex-col gap-2">
-          <Minimap
-            playerX={hud.playerX}
-            playerZ={hud.playerZ}
-            playerYaw={hud.playerYaw}
-            storm={hud.storm}
-            dropState={hud.dropState}
-            busLine={hud.busLine}
-            gameMode={hud.gameMode}
-          />
-          <div className="rounded-lg border border-white/15 bg-slate-950/85 px-3 py-2 text-xs">
-            <div className="flex items-center justify-between gap-3 text-slate-200 font-medium">
-              <span className="truncate max-w-[115px]">{hud.poiName}</span>
-              <span className="font-mono-num text-amber-400 font-semibold">
-                {hud.storm.isShrinking ? 'Rétrécit' : `Zone ${hud.storm.phase}`} · {formatTimer(hud.storm.phaseTimer)}
-              </span>
-            </div>
-            {hud.gameMode === 'air_combat' && (
-              <div className="mt-1 flex items-center justify-between gap-3 border-t border-white/10 pt-1 text-[11px] text-sky-300 font-semibold">
-                <span className="flex items-center gap-1">
-                  <Plane className="h-3 w-3" />
-                  Avions uniquement
+        {/* Top-Left: Minimap, Zone Status & 360° Front/Rear Cockpit Radar */}
+        <div className="flex items-start gap-2.5">
+          <div className="flex flex-col gap-2">
+            <Minimap
+              playerX={hud.playerX}
+              playerZ={hud.playerZ}
+              playerYaw={hud.playerYaw}
+              storm={hud.storm}
+              dropState={hud.dropState}
+              busLine={hud.busLine}
+              gameMode={hud.gameMode}
+              mapScale={hud.mapScale}
+            />
+            <div className="rounded-lg border border-white/15 bg-slate-950/85 px-3 py-2 text-xs">
+              <div className="flex items-center justify-between gap-3 text-slate-200 font-medium">
+                <span className="truncate max-w-[115px]">{hud.poiName}</span>
+                <span className="font-mono-num text-amber-400 font-semibold">
+                  {hud.storm.isShrinking ? 'Rétrécit' : `Zone ${hud.storm.phase}`} · {formatTimer(hud.storm.phaseTimer)}
                 </span>
-                <span>Duel aérien</span>
               </div>
-            )}
+              {hud.gameMode === 'air_combat' && (
+                <div className="mt-1 flex items-center justify-between gap-2 border-t border-white/10 pt-1 text-[11px] text-sky-300 font-semibold">
+                  <span className="flex items-center gap-1">
+                    <Plane className="h-3 w-3" />
+                    Avions uniquement
+                  </span>
+                  <span className={hud.mapScale > 1 ? 'text-emerald-300' : ''}>
+                    {hud.mapScale > 1 ? 'Carte ×3' : 'Duel aérien'}
+                  </span>
+                </div>
+              )}
             {hud.autoAimAllowed && (
               <div className="mt-1 flex items-center justify-between gap-3 border-t border-white/10 pt-1 text-[11px]">
                 <span className="text-slate-400">Recalibrage [I]</span>
@@ -114,6 +118,93 @@ export function GameHUD({
               </div>
             )}
           </div>
+          </div>
+
+          {/* 360° Front / Rear Threat Radar in Air Combat Cockpit */}
+          {hud.dropState === 'ground' && isAirCockpit && hud.airCockpit && (() => {
+            const c = hud.airCockpit;
+            const rearDanger = c.nearestRearMeters !== null && c.nearestRearMeters <= 260;
+            return (
+              <div className="flex flex-col items-center gap-1.5 rounded-lg border border-emerald-400/45 bg-slate-950/88 p-2.5 shadow-lg">
+                <div className="flex w-full items-center justify-between gap-2 font-mono-num text-[10px] font-bold text-emerald-300">
+                  <span>RADAR</span>
+                  <span className="text-emerald-400/80">{c.radarRangeMeters}m</span>
+                </div>
+                <div className="relative h-28 w-28 overflow-hidden rounded-full border border-emerald-400/60 bg-slate-950">
+                  {/* Front (top) and Rear (bottom) semicircular tint */}
+                  <div
+                    className="absolute inset-x-0 top-0 h-1/2 border-b border-emerald-400/35"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 50% 100%, rgba(16, 185, 129, 0.16), transparent 85%)',
+                    }}
+                  />
+                  <div
+                    className="absolute inset-x-0 bottom-0 h-1/2"
+                    style={{
+                      background:
+                        rearDanger
+                          ? 'radial-gradient(circle at 50% 0%, rgba(244, 63, 94, 0.25), transparent 85%)'
+                          : 'radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.1), transparent 85%)',
+                    }}
+                  />
+                  {/* Range ring & vertical axis */}
+                  <div className="absolute inset-5 rounded-full border border-emerald-400/25" />
+                  <div className="absolute bottom-0 left-1/2 top-0 w-px -translate-x-1/2 bg-emerald-400/20" />
+                  {/* Front / Rear labels */}
+                  <span className="absolute left-1/2 top-0.5 -translate-x-1/2 font-mono-num text-[8px] font-bold tracking-wider text-emerald-300/90">
+                    AVANT
+                  </span>
+                  <span
+                    className={`absolute bottom-0.5 left-1/2 -translate-x-1/2 font-mono-num text-[8px] font-bold tracking-wider ${
+                      c.rearEnemyCount > 0 ? 'text-rose-300' : 'text-amber-300/70'
+                    }`}
+                  >
+                    ARRIÈRE
+                  </span>
+                  {/* Center player aircraft icon pointing forward */}
+                  <div
+                    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+                    style={{
+                      width: 0,
+                      height: 0,
+                      borderLeft: '4px solid transparent',
+                      borderRight: '4px solid transparent',
+                      borderBottom: '8px solid #86efac',
+                    }}
+                  />
+                  {/* Enemy blips */}
+                  {c.radarBlips.map((blip) => (
+                    <div
+                      key={blip.uid}
+                      className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                        blip.isLockTarget
+                          ? 'h-2 w-2 bg-lime-300 ring-2 ring-lime-300/60'
+                          : blip.isBehind
+                            ? 'h-1.5 w-1.5 bg-rose-400'
+                            : 'h-1.5 w-1.5 bg-emerald-300'
+                      }`}
+                      style={{
+                        left: `${50 + blip.relX * 43}%`,
+                        top: `${50 - blip.relZ * 43}%`,
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex w-full items-center justify-between gap-2 font-mono-num text-[10px] font-bold">
+                  <span className="text-emerald-300">AV: {c.frontEnemyCount}</span>
+                  <span className={c.rearEnemyCount > 0 ? 'text-rose-400' : 'text-slate-400'}>
+                    AR: {c.rearEnemyCount}
+                  </span>
+                </div>
+                {rearDanger && (
+                  <div className="w-full rounded border border-rose-400/60 bg-rose-500/20 px-1.5 py-0.5 text-center font-mono-num text-[9px] font-bold text-rose-200">
+                    MENACE ARRIÈRE · {c.nearestRearMeters}m
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Top-Center: Storm Alert or Pointer Lock Hint */}
@@ -528,18 +619,32 @@ export function GameHUD({
                   />
                 </div>
 
-                {/* Lock-On 15s & Homing Weapon 10s Status Bar */}
-                <div className="absolute bottom-2 left-1/2 flex w-64 -translate-x-1/2 flex-col items-center gap-1 rounded border border-emerald-400/45 bg-slate-950/80 px-3 py-1.5">
+                {/* Lock-On 10s & Dedicated Auto-Homing Missile 15s Cooldown Bar */}
+                <div className="absolute bottom-2 left-1/2 flex w-72 -translate-x-1/2 flex-col items-center gap-1 rounded border border-emerald-400/45 bg-slate-950/85 px-3 py-1.5">
                   <div className="flex w-full items-center justify-between font-mono-num text-[10px] font-bold">
-                    <span className={cockpit.isLocked ? 'text-lime-300' : 'text-emerald-300'}>
-                      {cockpit.isLocked
-                        ? 'VERROUILLÉ · AUTOGUIDÉ PRÊT'
-                        : cockpit.lockSeconds > 0.05
-                          ? `VISÉE ${cockpit.lockSeconds.toFixed(1)}s / 15s`
-                          : 'ALIGNER AVION 15s POUR AUTOGUIDAGE'}
+                    <span
+                      className={
+                        cockpit.missileWarnReason !== 'none'
+                          ? 'text-rose-300'
+                          : cockpit.isLocked
+                            ? 'text-lime-300'
+                            : 'text-emerald-300'
+                      }
+                    >
+                      {cockpit.missileWarnReason === 'need_lock'
+                        ? 'VERROUILLAGE 10s REQUIS !'
+                        : cockpit.missileWarnReason === 'cooldown'
+                          ? `RÉCUPÉRATION (${cockpit.missileCooldownSec.toFixed(1)}s)`
+                          : cockpit.isLocked
+                            ? 'VERROUILLÉ · MISSILE PRÊT [CLIC D]'
+                            : cockpit.lockSeconds > 0.05
+                              ? `BLOCAGE ${cockpit.lockSeconds.toFixed(1)}s / 10s`
+                              : 'VISER AVION 10s POUR MISSILE AUTO'}
                     </span>
                     <span className={missileReady ? 'text-emerald-300' : 'text-amber-300'}>
-                      {missileReady ? 'PRÊT' : `${cockpit.missileCooldownSec.toFixed(1)}s`}
+                      {missileReady
+                        ? 'PRÊT'
+                        : `RÉCUP. ${cockpit.missileCooldownSec.toFixed(1)}s`}
                     </span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-emerald-950">
@@ -550,6 +655,22 @@ export function GameHUD({
                       style={{ width: `${lockPct}%` }}
                     />
                   </div>
+                  {!missileReady && (
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-slate-900">
+                      <div
+                        className="h-full bg-amber-400 transition-all duration-75"
+                        style={{
+                          width: `${Math.max(
+                            0,
+                            Math.min(
+                              100,
+                              (1 - cockpit.missileCooldownSec / cockpit.missileMaxCooldownSec) * 100,
+                            ),
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -753,11 +874,15 @@ export function GameHUD({
                                 : 'text-slate-400'
                           }
                         >
-                          {hud.airCockpit.isLocked ? 'Autoguidé [Clic D]' : 'Laser 10s [Clic D]'}{' '}
+                          {hud.airCockpit.isLocked && rocketReady
+                            ? 'Missile Autoguidé [Clic D]'
+                            : 'Missile Auto 10s/15s [Clic D]'}{' '}
                           <span className="font-mono-num text-[10px]">
-                            {rocketReady
-                              ? '· Prêt'
-                              : `· ${hud.airCockpit.missileCooldownSec.toFixed(1)}s`}
+                            {!rocketReady
+                              ? `· Récup. ${hud.airCockpit.missileCooldownSec.toFixed(1)}s`
+                              : hud.airCockpit.isLocked
+                                ? '· Verrouillé'
+                                : '· Viser 10s'}
                           </span>
                         </span>
                         <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-800">
@@ -838,7 +963,7 @@ export function GameHUD({
               <div className="text-[11px] text-slate-300">
                 {hud.activeVehicleKind === 'airplane'
                   ? hud.gameMode === 'air_combat'
-                    ? 'Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude · Clic G Lasers · Clic D Autoguidé (15s visée)'
+                    ? 'Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude · Clic G Lasers · Clic D Missile Autoguidé (10s blocage · 15s récup.)'
                     : 'Z/S Accélérer/Freiner · Q/D Virage · Espace Monter · C Descendre · M Moteur · O Viseur Air-Sol · Clic G/D Armes · E Quitter'
                   : hud.activeVehicleKind === 'helicopter'
                     ? 'Z/S Avancer/Reculer · Q/D Pivoter · Espace Monter · C Descendre · O Viseur Air-Sol · Clic G/D Armes · E Quitter'
@@ -1106,7 +1231,7 @@ export function GameHUD({
 
           <div className="text-[11px] text-slate-300/90 bg-slate-950/75 px-3 py-1 rounded border border-white/10">
             {hud.gameMode === 'air_combat'
-              ? 'Cockpit · Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude · M Moteur · O Zoom · Clic G Lasers · Clic D Autoguidé (10s / 15s visée)'
+              ? 'Cockpit · Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude · M Moteur · Clic G Lasers · Clic D Missile Autoguidé (10s blocage · 15s récup.)'
               : `ZQSD / WASD déplacer · Espace sauter / bus / planeur · C accroupir · Shift / U sprinter · O / Clic D viseur ·${hud.autoAimAllowed ? ' I recalibrage ·' : ''} Clic G tirer · E coffre / objet / véhicule · R recharger`}
           </div>
         </div>
