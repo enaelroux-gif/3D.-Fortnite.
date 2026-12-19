@@ -62,7 +62,7 @@ export default function App() {
     if (mode === 'air_combat' && !AIR_COMBAT_BOT_OPTIONS.includes(botCount)) {
       setBotCount(100);
       engineRef.current?.setBotCount(100);
-    } else if (mode === 'battle_royale' && !BATTLE_ROYALE_BOT_OPTIONS.includes(botCount)) {
+    } else if (mode !== 'air_combat' && !BATTLE_ROYALE_BOT_OPTIONS.includes(botCount)) {
       setBotCount(100);
       engineRef.current?.setBotCount(100);
     }

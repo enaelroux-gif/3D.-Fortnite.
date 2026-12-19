@@ -863,6 +863,7 @@ export function buildWorld(
   mapScale = 1,
 ): WorldData {
   const airOnly = gameMode === 'air_combat';
+  const noVehicles = gameMode === 'no_vehicles';
   const rng = seededRandom(seed);
   const worldGroup = new THREE.Group();
   const boxColliders: BoxCollider[] = [];
@@ -1814,34 +1815,36 @@ export function buildWorld(
     disposables.materials.push(rwBulbMat);
 
     // 3 Armed Flyable Airplanes neatly parked on revamped Airport bays & runway
-    const planeSpawns: { x: number; z: number; yaw: number; variant: AirplaneVariant }[] = [
-      { x: 382, z: -43, yaw: Math.PI * 0.5, variant: 'jet_blue' },
-      { x: 382, z: 15, yaw: 0.45, variant: 'bush_gold' },
-      { x: 422, z: 126, yaw: Math.PI, variant: 'jet_red' },
-    ];
-    planeSpawns.forEach((ps) => {
-      const py = 3.6;
-      const plane = createAirplaneEntity(
-        nextVehicleId++,
-        ps.x,
-        py,
-        ps.z,
-        ps.yaw,
-        ps.variant,
-        disposables.materials,
-      );
-      worldGroup.add(plane.group);
-      vehicles.push(plane);
+    if (!noVehicles) {
+      const planeSpawns: { x: number; z: number; yaw: number; variant: AirplaneVariant }[] = [
+        { x: 382, z: -43, yaw: Math.PI * 0.5, variant: 'jet_blue' },
+        { x: 382, z: 15, yaw: 0.45, variant: 'bush_gold' },
+        { x: 422, z: 126, yaw: Math.PI, variant: 'jet_red' },
+      ];
+      planeSpawns.forEach((ps) => {
+        const py = 3.6;
+        const plane = createAirplaneEntity(
+          nextVehicleId++,
+          ps.x,
+          py,
+          ps.z,
+          ps.yaw,
+          ps.variant,
+          disposables.materials,
+        );
+        worldGroup.add(plane.group);
+        vehicles.push(plane);
 
-      const cos = Math.cos(ps.yaw);
-      const sin = Math.sin(ps.yaw);
-      chestCandidates.push({
-        x: ps.x + 5.0 * cos,
-        y: py,
-        z: ps.z - 5.0 * sin,
-        yaw: ps.yaw,
+        const cos = Math.cos(ps.yaw);
+        const sin = Math.sin(ps.yaw);
+        chestCandidates.push({
+          x: ps.x + 5.0 * cos,
+          y: py,
+          z: ps.z - 5.0 * sin,
+          yaw: ps.yaw,
+        });
       });
-    });
+    }
 
     // Extra parked spare planes across airport apron when in Air Combat mode
     if (airOnly) {
@@ -1869,7 +1872,7 @@ export function buildWorld(
     }
 
     // 4 Armed Flyable Helicopters across Airport, Military Base, Port-Écume & Grand Lac Émeraude
-    if (!airOnly) {
+    if (!airOnly && !noVehicles) {
       const heliSpawns: { x: number; z: number; yaw: number; variant: HelicopterVariant }[] = [
         { x: AIRPORT_BOUNDS.helipadX, z: AIRPORT_BOUNDS.helipadZ, yaw: Math.PI * 0.5, variant: 'rescue_red' },
         { x: MILITARY_BOUNDS.cx, z: MILITARY_BOUNDS.cz, yaw: 0.4, variant: 'tactical_green' },
@@ -1995,19 +1998,21 @@ export function buildWorld(
       pumpTank.dispose();
 
       // Parked flyable airplane aligned straight toward the tremplin
-      const planeZ = sa.cz - sa.rampDir * 28;
-      const planeYaw = sa.rampDir < 0 ? Math.PI : 0;
-      const plane = createAirplaneEntity(
-        nextVehicleId++,
-        sa.cx,
-        sy,
-        planeZ,
-        planeYaw,
-        sa.planeVariant,
-        disposables.materials,
-      );
-      worldGroup.add(plane.group);
-      vehicles.push(plane);
+      if (!noVehicles) {
+        const planeZ = sa.cz - sa.rampDir * 28;
+        const planeYaw = sa.rampDir < 0 ? Math.PI : 0;
+        const plane = createAirplaneEntity(
+          nextVehicleId++,
+          sa.cx,
+          sy,
+          planeZ,
+          planeYaw,
+          sa.planeVariant,
+          disposables.materials,
+        );
+        worldGroup.add(plane.group);
+        vehicles.push(plane);
+      }
 
       // Loot chest inside / outside apron
       chestCandidates.push({
@@ -2121,32 +2126,34 @@ export function buildWorld(
       });
 
       houseCenters.push({ x: gs.x, z: gs.z, radius: 13.5 });
-      gasStations.push({
-        uid: idx + 1,
-        name: gs.name,
-        x: gs.x,
-        y: gsY,
-        z: gs.z,
-        radius: 10.5,
-      });
-
-      for (const lzOff of [-2.4, 2.4]) {
-        const fcPos = toWorld(2.3, lzOff);
-        const fy = getTerrainHeight(fcPos.wx, fcPos.wz);
-        const fcMesh = createLootMesh('fuel_can');
-        fcMesh.position.set(fcPos.wx, fy, fcPos.wz);
-        worldGroup.add(fcMesh);
-        lootPickups.push({
-          uid: 9000 + idx * 10 + (lzOff > 0 ? 1 : 0),
-          type: 'fuel_can',
-          amount: 1,
-          x: fcPos.wx,
-          y: fy,
-          z: fcPos.wz,
-          mesh: fcMesh,
-          collected: false,
-          spawnTime: 0,
+      if (!noVehicles) {
+        gasStations.push({
+          uid: idx + 1,
+          name: gs.name,
+          x: gs.x,
+          y: gsY,
+          z: gs.z,
+          radius: 10.5,
         });
+
+        for (const lzOff of [-2.4, 2.4]) {
+          const fcPos = toWorld(2.3, lzOff);
+          const fy = getTerrainHeight(fcPos.wx, fcPos.wz);
+          const fcMesh = createLootMesh('fuel_can');
+          fcMesh.position.set(fcPos.wx, fy, fcPos.wz);
+          worldGroup.add(fcMesh);
+          lootPickups.push({
+            uid: 9000 + idx * 10 + (lzOff > 0 ? 1 : 0),
+            type: 'fuel_can',
+            amount: 1,
+            x: fcPos.wx,
+            y: fy,
+            z: fcPos.wz,
+            mesh: fcMesh,
+            collected: false,
+            spawnTime: 0,
+          });
+        }
       }
     });
   }
@@ -2351,19 +2358,21 @@ export function buildWorld(
         { x: -28, z: 684, yaw: Math.PI, variant: 'coastguard_red' },  // Plage Sud Port-Écume
         { x: 698, z: 265, yaw: -1.6, variant: 'stealth_teal' },       // Baie Est
       ];
-      boatSpawns.forEach((bs) => {
-        const boat = createBoatEntity(
-          nextVehicleId++,
-          bs.x,
-          WATER_LEVEL,
-          bs.z,
-          bs.yaw,
-          bs.variant,
-          disposables.materials,
-        );
-        worldGroup.add(boat.group);
-        vehicles.push(boat);
-      });
+      if (!noVehicles) {
+        boatSpawns.forEach((bs) => {
+          const boat = createBoatEntity(
+            nextVehicleId++,
+            bs.x,
+            WATER_LEVEL,
+            bs.z,
+            bs.yaw,
+            bs.variant,
+            disposables.materials,
+          );
+          worldGroup.add(boat.group);
+          vehicles.push(boat);
+        });
+      }
     }
 
     // Port-Écume Lighthouse on coastal cape (36, 488)
@@ -2420,7 +2429,7 @@ export function buildWorld(
     addFenceRun(214, 294, 14.0, 0);
     addFenceRun(248, 304, 12.0, 0.35);
 
-    if (!airOnly) {
+    if (!airOnly && !noVehicles) {
       const carSpawns: { x: number; z: number; yaw: number; variant: CarVariant }[] = [
         { x: -196, z: -36, yaw: 0.35, variant: 'civil' },
         { x: -190, z: -16, yaw: -1.4, variant: 'civil' },
@@ -3935,22 +3944,24 @@ export function buildWorld(
     { x: 86, z: -58 },
     { x: 228, z: 300 },
   ];
-  for (const fs of extraFuelSpots) {
-    const fy = getTerrainHeight(fs.x, fs.z);
-    const fcMesh = createLootMesh('fuel_can');
-    fcMesh.position.set(fs.x, fy, fs.z);
-    worldGroup.add(fcMesh);
-    lootPickups.push({
-      uid: nextLootId++,
-      type: 'fuel_can',
-      amount: 1,
-      x: fs.x,
-      y: fy,
-      z: fs.z,
-      mesh: fcMesh,
-      collected: false,
-      spawnTime: 0,
-    });
+  if (!noVehicles) {
+    for (const fs of extraFuelSpots) {
+      const fy = getTerrainHeight(fs.x, fs.z);
+      const fcMesh = createLootMesh('fuel_can');
+      fcMesh.position.set(fs.x, fy, fs.z);
+      worldGroup.add(fcMesh);
+      lootPickups.push({
+        uid: nextLootId++,
+        type: 'fuel_can',
+        amount: 1,
+        x: fs.x,
+        y: fy,
+        z: fs.z,
+        mesh: fcMesh,
+        collected: false,
+        spawnTime: 0,
+      });
+    }
   }
 
   const randomLootCount = airOnly ? 24 : 118;
@@ -3996,14 +4007,14 @@ export function buildWorld(
         type = 'medkit';
         amount = 40;
       }
-    } else if (roll < 0.52) {
+    } else if (roll < (noVehicles ? 0.58 : 0.52)) {
       type = 'weapon';
       weaponId = WEAPON_IDS[Math.floor(rng() * WEAPON_IDS.length)];
       rarity = rarities[Math.floor(rng() * rarities.length)];
-    } else if (roll < 0.72) {
+    } else if (roll < (noVehicles ? 0.8 : 0.72)) {
       type = 'shield';
       amount = 35;
-    } else if (roll < 0.9) {
+    } else if (noVehicles || roll < 0.9) {
       type = 'medkit';
       amount = 40;
     } else {

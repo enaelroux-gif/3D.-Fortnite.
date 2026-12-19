@@ -1,4 +1,4 @@
-import { Car, Crosshair, Fan, Fuel, Pause, Plane, Power, Shield, Ship, Skull, Users, Volume2, VolumeX } from 'lucide-react';
+import { Car, Crosshair, Fan, Footprints, Fuel, Pause, Plane, Power, Shield, Ship, Skull, Users, Volume2, VolumeX } from 'lucide-react';
 import type { HudSnapshot } from '../game/types';
 import { RARITY_COLORS, RARITY_LABELS, WEAPON_SPECS } from '../game/weapons';
 import { Minimap } from './Minimap';
@@ -95,6 +95,15 @@ export function GameHUD({
                   <span className={hud.mapScale > 1 ? 'text-emerald-300' : ''}>
                     {hud.mapScale > 1 ? 'Carte ×3' : 'Duel aérien'}
                   </span>
+                </div>
+              )}
+              {hud.gameMode === 'no_vehicles' && (
+                <div className="mt-1 flex items-center justify-between gap-2 border-t border-white/10 pt-1 text-[11px] text-emerald-300 font-semibold">
+                  <span className="flex items-center gap-1">
+                    <Footprints className="h-3 w-3" />
+                    Sans véhicules
+                  </span>
+                  <span className="text-slate-300">À pied</span>
                 </div>
               )}
             {hud.autoAimAllowed && (
@@ -426,7 +435,8 @@ export function GameHUD({
       {hud.dropState === 'ground' && isAirCockpit && hud.airCockpit && (() => {
         const cockpit = hud.airCockpit;
         const rollDeg = -(cockpit.rollRad * 180) / Math.PI;
-        const pitchOffsetPx = Math.max(-72, Math.min(72, cockpit.pitchRad * 125));
+        const pitchOffsetPx = Math.sin(cockpit.pitchRad) * 98;
+        const pitchLabel = `${cockpit.pitchDeg >= 0 ? '+' : ''}${cockpit.pitchDeg}°`;
         const lockPct = Math.max(
           0,
           Math.min(100, (cockpit.lockSeconds / cockpit.lockRequiredSeconds) * 100),
@@ -541,17 +551,21 @@ export function GameHUD({
                       className={`whitespace-nowrap rounded bg-slate-950/75 px-1 font-mono-num text-[9px] font-bold ${
                         lockedHere
                           ? 'text-lime-300'
-                          : highlight
+                          : tgt.distMeters <= 100
                             ? 'text-emerald-200'
-                            : 'text-emerald-400'
+                            : highlight
+                              ? 'text-emerald-300'
+                              : 'text-emerald-400/75'
                       }`}
                     >
                       {tgt.distMeters}m
                       {lockedHere
                         ? ' · VERROUILLÉ'
-                        : highlight && cockpit.lockSeconds > 0.2
-                          ? ` · ${cockpit.lockSeconds.toFixed(1)}s`
-                          : ''}
+                        : tgt.distMeters <= 100
+                          ? ' · PORTÉE'
+                          : highlight && cockpit.lockSeconds > 0.2
+                            ? ` · ${cockpit.lockSeconds.toFixed(1)}s`
+                            : ''}
                     </span>
                   </div>
                 </div>
@@ -569,11 +583,48 @@ export function GameHUD({
 
                 {/* Top telemetry strip */}
                 <div className="absolute top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-emerald-400/40 bg-slate-950/65 px-2.5 py-0.5 font-mono-num text-[10px] font-bold tracking-wider text-emerald-300">
-                  COCKPIT · TIR AVANT · ALT {hud.altitude}M · {hud.vehicleSpeedKmh} KM/H
-                  {hud.isAiming ? ' · ZOOM [O]' : ''}
+                  &lt; 100M · ALT {hud.altitude}M · {hud.vehicleSpeedKmh} KM/H · {pitchLabel} · [X] BOUCLE · [V] 180° HAUT
                 </div>
 
-                {/* Artificial Horizon & Pitch Ladder */}
+                {/* Steep Dive / Vertical Immelmann / Chandelle 180° badge */}
+                {cockpit.maneuverKind !== 'none' && (
+                  <div
+                    className={`absolute top-9 left-1/2 flex w-52 -translate-x-1/2 flex-col items-center gap-1 rounded border bg-slate-950/80 px-2.5 py-1 ${
+                      cockpit.maneuverKind === 'chandelle'
+                        ? 'border-sky-300/70'
+                        : 'border-lime-300/70'
+                    }`}
+                  >
+                    <span
+                      className={`font-mono-num text-[10px] font-bold tracking-wider ${
+                        cockpit.maneuverKind === 'chandelle'
+                          ? 'text-sky-300'
+                          : 'text-lime-300'
+                      }`}
+                    >
+                      {cockpit.maneuverKind === 'chandelle'
+                        ? 'VIRAGE 180° EN HAUTEUR ↺'
+                        : 'DEMI-TOUR EN HAUTEUR ↑'}
+                    </span>
+                    <div className="h-1 w-full overflow-hidden rounded-full bg-emerald-950">
+                      <div
+                        className={`h-full ${
+                          cockpit.maneuverKind === 'chandelle'
+                            ? 'bg-sky-300'
+                            : 'bg-lime-300'
+                        }`}
+                        style={{ width: `${Math.round(cockpit.maneuverProgress * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+                {cockpit.maneuverKind === 'none' && cockpit.isDiving && (
+                  <div className="absolute top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-amber-400/70 bg-slate-950/80 px-2.5 py-0.5 font-mono-num text-[10px] font-bold tracking-wider text-amber-300">
+                    PIQUÉ {pitchLabel} · ACCÉLÉRATION
+                  </div>
+                )}
+
+                {/* Artificial Horizon & Steep Pitch Ladder */}
                 <div className="absolute inset-8 overflow-hidden">
                   <div
                     className="absolute inset-0 flex items-center justify-center"
@@ -581,20 +632,34 @@ export function GameHUD({
                       transform: `rotate(${rollDeg.toFixed(2)}deg) translateY(${pitchOffsetPx.toFixed(1)}px)`,
                     }}
                   >
-                    {/* Upper pitch bar +15° */}
-                    <div className="absolute -translate-y-12 flex items-center gap-10">
-                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/60" />
-                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/60" />
+                    {/* +60° pitch bar */}
+                    <div className="absolute -translate-y-24 flex items-center gap-8 text-[8px] font-mono-num text-emerald-400/60">
+                      <div className="h-0.5 w-6 border-t border-dashed border-emerald-400/55" />
+                      <span>+60</span>
+                      <div className="h-0.5 w-6 border-t border-dashed border-emerald-400/55" />
+                    </div>
+                    {/* +30° pitch bar */}
+                    <div className="absolute -translate-y-12 flex items-center gap-8 text-[8px] font-mono-num text-emerald-400/70">
+                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/65" />
+                      <span>+30</span>
+                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/65" />
                     </div>
                     {/* Horizon line */}
                     <div className="flex items-center gap-14">
-                      <div className="h-0.5 w-16 bg-emerald-400/70" />
-                      <div className="h-0.5 w-16 bg-emerald-400/70" />
+                      <div className="h-0.5 w-16 bg-emerald-400/75" />
+                      <div className="h-0.5 w-16 bg-emerald-400/75" />
                     </div>
-                    {/* Lower pitch bar -15° */}
-                    <div className="absolute translate-y-12 flex items-center gap-10">
-                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/60" />
-                      <div className="h-0.5 w-8 border-t border-dashed border-emerald-400/60" />
+                    {/* -30° pitch bar */}
+                    <div className="absolute translate-y-12 flex items-center gap-8 text-[8px] font-mono-num text-amber-300/75">
+                      <div className="h-0.5 w-8 border-t border-dashed border-amber-300/65" />
+                      <span>-30</span>
+                      <div className="h-0.5 w-8 border-t border-dashed border-amber-300/65" />
+                    </div>
+                    {/* -60° pitch bar */}
+                    <div className="absolute translate-y-24 flex items-center gap-8 text-[8px] font-mono-num text-amber-300/75">
+                      <div className="h-0.5 w-6 border-t border-dashed border-amber-300/60" />
+                      <span>-60</span>
+                      <div className="h-0.5 w-6 border-t border-dashed border-amber-300/60" />
                     </div>
                   </div>
                 </div>
@@ -745,11 +810,13 @@ export function GameHUD({
           vPct > 50 ? 'bg-emerald-500' : vPct >= 25 ? 'bg-amber-500' : 'bg-rose-500';
         const isCritical = hud.vehicleHp !== null && vHp < 125;
 
+        const isAirMode = hud.gameMode === 'air_combat';
+        const showFuel = !isAirMode && hud.vehicleFuel !== null && hud.vehicleMaxFuel !== null;
         const vFuel = hud.vehicleFuel ?? 0;
         const vMaxFuel = hud.vehicleMaxFuel ?? 100;
         const fPct = vMaxFuel > 0 ? Math.max(0, Math.min(100, (vFuel / vMaxFuel) * 100)) : 0;
-        const isLowFuel = fPct > 0 && fPct <= 20;
-        const isEmptyFuel = fPct <= 0;
+        const isLowFuel = showFuel && fPct > 0 && fPct <= 20;
+        const isEmptyFuel = showFuel && fPct <= 0;
         const fBarColor = isEmptyFuel
           ? 'bg-rose-600'
           : isLowFuel
@@ -784,7 +851,7 @@ export function GameHUD({
                 )}
               </div>
 
-              <div className="grid w-full grid-cols-2 gap-3">
+              <div className={`grid w-full gap-3 ${showFuel ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 {hud.vehicleHp !== null && hud.vehicleMaxHp !== null && (
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between text-[11px]">
@@ -813,7 +880,7 @@ export function GameHUD({
                   </div>
                 )}
 
-                {hud.vehicleFuel !== null && hud.vehicleMaxFuel !== null && (
+                {showFuel && (
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="flex items-center gap-1 font-medium text-slate-200">
@@ -847,11 +914,11 @@ export function GameHUD({
                 )}
               </div>
 
-              {hud.isRefueling ? (
+              {!isAirMode && hud.isRefueling ? (
                 <div className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-300">
                   {hud.gasStationName ?? 'Station-service'} · Ravitaillement en cours
                 </div>
-              ) : hud.fuelCans > 0 && vFuel < vMaxFuel ? (
+              ) : !isAirMode && hud.fuelCans > 0 && vFuel < vMaxFuel ? (
                 <div className="rounded-md border border-amber-400/35 bg-amber-500/15 px-3 py-1 text-[11px] font-medium text-amber-200">
                   [R] Utiliser un bidon (+50% essence · {hud.fuelCans} dispo)
                 </div>
@@ -1149,18 +1216,20 @@ export function GameHUD({
             </div>
           </div>
 
-          {/* Fuel Cans */}
-          <div className="flex items-center justify-between border-t border-white/10 pt-1.5 text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-amber-300">
-              <Fuel className="h-3.5 w-3.5" /> Bidons d’essence
-            </span>
-            <span className="font-mono-num font-semibold text-slate-200">
-              {hud.fuelCans} / 3
-              {hud.fuelCans > 0 && hud.activeVehicleKind && (
-                <span className="ml-1.5 text-[10px] text-amber-300">[R]</span>
-              )}
-            </span>
-          </div>
+          {/* Fuel Cans (hidden in air_combat and no_vehicles) */}
+          {hud.gameMode !== 'air_combat' && hud.gameMode !== 'no_vehicles' && (
+            <div className="flex items-center justify-between border-t border-white/10 pt-1.5 text-xs">
+              <span className="flex items-center gap-1.5 font-medium text-amber-300">
+                <Fuel className="h-3.5 w-3.5" /> Bidons d’essence
+              </span>
+              <span className="font-mono-num font-semibold text-slate-200">
+                {hud.fuelCans} / 3
+                {hud.fuelCans > 0 && hud.activeVehicleKind && (
+                  <span className="ml-1.5 text-[10px] text-amber-300">[R]</span>
+                )}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Bottom-Right: Weapon Slots & Controls */}

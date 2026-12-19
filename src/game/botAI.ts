@@ -505,6 +505,7 @@ function isVehicleAllowedForBot(
   gameMode: GameMode = 'battle_royale',
 ): boolean {
   if (v.destroyed || v === activeVehicle || v.occupantBotId !== null) return false;
+  if (gameMode === 'no_vehicles') return false;
   if (gameMode === 'air_combat') {
     if (v.kind !== 'airplane') return false;
   } else {
@@ -653,12 +654,12 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
         const dxT = dogPos.x - v.x;
         const dzT = dogPos.z - v.z;
         const distT = Math.hypot(dxT, dzT) || 1;
-        if (distT < 42) {
-          // Break away slightly at very close range to avoid endless head-on collisions
+        if (distT < 26) {
+          // Break away briefly at very close range to avoid endless head-on collisions
           const perpX = -dzT / distT;
           const perpZ = dxT / distT;
-          bot.vehicleGoalX = dogPos.x + perpX * 36 * bot.strafeDir;
-          bot.vehicleGoalZ = dogPos.z + perpZ * 36 * bot.strafeDir;
+          bot.vehicleGoalX = dogPos.x + perpX * 28 * bot.strafeDir;
+          bot.vehicleGoalZ = dogPos.z + perpZ * 28 * bot.strafeDir;
         } else {
           // Align nose directly toward target intercept path
           bot.vehicleGoalX = dogPos.x;
@@ -874,7 +875,7 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
 
     const steer = THREE.MathUtils.clamp(yawDiff * 1.25, -1, 1);
     v.speed = Math.min(airOnly ? 44 : 41, v.speed + 16 * dt);
-    v.fuel = airOnly ? Math.max(30, v.fuel - 0.4 * dt) : Math.max(0, v.fuel - 0.85 * dt);
+    v.fuel = airOnly ? v.maxFuel : Math.max(0, v.fuel - 0.85 * dt);
     v.yaw += steer * (v.airborne ? (airOnly ? 1.18 : 1.05) : 1.2) * dt;
 
     const gAtPlane = airOnly
@@ -947,7 +948,9 @@ function updateBotInVehicle(bot: BotEntity, v: VehicleEntity, ctx: BotUpdateCont
         const dotFwd =
           (tx * Math.sin(v.yaw) + tz * Math.cos(v.yaw)) / Math.max(1, Math.hypot(tx, tz));
         const inAirToAirCone =
-          Math.abs(ty) < 85 && dotFwd > (airOnly ? 0.72 : 0.76) && tDist < (airOnly ? 295 : 265);
+          Math.abs(ty) < (airOnly ? 65 : 85) &&
+          dotFwd > (airOnly ? 0.72 : 0.76) &&
+          tDist <= (airOnly ? 100 : 265);
         const inStrafeCone = !airOnly && dotFwd > 0.65 && v.y > airTargetPos.y + 8 && tDist < 210;
         const farAiSkirmish =
           airOnly &&
@@ -1602,7 +1605,11 @@ function thinkForBot(bot: BotEntity, ctx: BotUpdateContext) {
   }
 
   // 4B. Seek & board an allowed unoccupied vehicle (car, boat, or airplane — NEVER helicopter)
-  if (bot.vehicleCooldown <= 0 && (ctx.gameMode === 'air_combat' || storm.currentRadius >= 85)) {
+  if (
+    ctx.gameMode !== 'no_vehicles' &&
+    bot.vehicleCooldown <= 0 &&
+    (ctx.gameMode === 'air_combat' || storm.currentRadius >= 85)
+  ) {
     // Opportunistic immediate boarding if right next to an allowed vehicle
     for (let vIdx = 0; vIdx < world.vehicles.length; vIdx++) {
       const v = world.vehicles[vIdx];

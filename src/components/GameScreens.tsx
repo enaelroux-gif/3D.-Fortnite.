@@ -182,13 +182,21 @@ function AirplaneEmblem({ variant }: { variant: AirplaneVariant }) {
     return (
       <svg
         viewBox="0 0 64 64"
-        className="h-12 w-12 shrink-0 rounded-xl border border-cyan-400/45 bg-slate-950 p-1"
+        className="h-12 w-12 shrink-0 rounded-xl border border-cyan-400/50 bg-slate-950 p-1"
         aria-hidden="true"
       >
-        <polygon points="32,6 37,20 58,42 54,48 39,42 36,56 32,52 28,56 25,42 10,48 6,42 27,20" fill="#0f172a" stroke="#22d3ee" strokeWidth="1.4" />
-        <polygon points="32,12 35,23 32,27 29,23" fill="#22d3ee" opacity="0.85" />
-        <line x1="25" y1="53" x2="28" y2="59" stroke="#22d3ee" strokeWidth="2.2" strokeLinecap="round" />
-        <line x1="39" y1="53" x2="36" y2="59" stroke="#22d3ee" strokeWidth="2.2" strokeLinecap="round" />
+        <defs>
+          <linearGradient id="stealthBody" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#1e293b" />
+            <stop offset="100%" stopColor="#020617" />
+          </linearGradient>
+        </defs>
+        <line x1="27" y1="53" x2="27" y2="61" stroke="#22d3ee" strokeWidth="3.2" strokeLinecap="round" opacity="0.85" />
+        <line x1="37" y1="53" x2="37" y2="61" stroke="#22d3ee" strokeWidth="3.2" strokeLinecap="round" opacity="0.85" />
+        <polygon points="32,4 37,19 59,41 55,48 41,44 38,56 32,51 26,56 23,44 9,48 5,41 27,19" fill="url(#stealthBody)" stroke="#22d3ee" strokeWidth="1.4" />
+        <polygon points="32,9 35,23 32,29 29,23" fill="#0891b2" stroke="#67e8f9" strokeWidth="0.7" />
+        <line x1="15" y1="39" x2="26" y2="27" stroke="#22d3ee" strokeWidth="0.9" opacity="0.55" />
+        <line x1="49" y1="39" x2="38" y2="27" stroke="#22d3ee" strokeWidth="0.9" opacity="0.55" />
       </svg>
     );
   }
@@ -196,16 +204,21 @@ function AirplaneEmblem({ variant }: { variant: AirplaneVariant }) {
     return (
       <svg
         viewBox="0 0 64 64"
-        className="h-12 w-12 shrink-0 rounded-xl border border-rose-400/45 bg-slate-950 p-1"
+        className="h-12 w-12 shrink-0 rounded-xl border border-rose-400/50 bg-slate-950 p-1"
         aria-hidden="true"
       >
-        {/* Forward canards */}
-        <polygon points="32,16 42,22 39,25 32,22 25,25 22,22" fill="#dc2626" />
-        {/* Main swept wings */}
-        <polygon points="32,24 58,40 56,45 36,39 36,48 45,54 43,57 32,52 21,57 19,54 28,48 28,39 8,45 6,40" fill="#f8fafc" stroke="#dc2626" strokeWidth="1.2" />
-        {/* Fuselage & crimson V-tail */}
-        <polygon points="32,6 36,24 35,54 32,57 29,54 28,24" fill="#dc2626" />
-        <ellipse cx="32" cy="18" rx="2.4" ry="5" fill="#fde047" />
+        <line x1="28" y1="52" x2="28" y2="61" stroke="#fb923c" strokeWidth="3" strokeLinecap="round" />
+        <line x1="36" y1="52" x2="36" y2="61" stroke="#fb923c" strokeWidth="3" strokeLinecap="round" />
+        {/* Wingtip missiles */}
+        <line x1="7" y1="34" x2="7" y2="48" stroke="#f8fafc" strokeWidth="1.9" strokeLinecap="round" />
+        <line x1="57" y1="34" x2="57" y2="48" stroke="#f8fafc" strokeWidth="1.9" strokeLinecap="round" />
+        {/* Forward swept canards */}
+        <polygon points="32,16 44,23 41,26 32,22 23,26 20,23" fill="#dc2626" stroke="#fca5a5" strokeWidth="0.7" />
+        {/* Main swept wings + crimson stripes */}
+        <polygon points="32,24 57,39 55,44 36,39 36,48 45,54 43,57 32,52 21,57 19,54 28,48 28,39 9,44 7,39" fill="#f8fafc" stroke="#b91c1c" strokeWidth="1.2" />
+        <polygon points="32,4 36,24 35,54 32,56 29,54 28,24" fill="#b91c1c" />
+        <ellipse cx="32" cy="18" rx="2.5" ry="5.5" fill="#fde047" stroke="#78350f" strokeWidth="0.6" />
+        <line x1="32" y1="24" x2="32" y2="52" stroke="#fde047" strokeWidth="0.9" opacity="0.7" />
       </svg>
     );
   }
@@ -213,16 +226,20 @@ function AirplaneEmblem({ variant }: { variant: AirplaneVariant }) {
     return (
       <svg
         viewBox="0 0 64 64"
-        className="h-12 w-12 shrink-0 rounded-xl border border-amber-400/50 bg-slate-950 p-1"
+        className="h-12 w-12 shrink-0 rounded-xl border border-amber-400/55 bg-slate-950 p-1"
         aria-hidden="true"
       >
-        {/* Spinning prop blur */}
-        <line x1="20" y1="9" x2="44" y2="9" stroke="#fde047" strokeWidth="2.4" strokeLinecap="round" />
-        {/* Broad aerobatic wings */}
-        <polygon points="32,21 59,31 58,38 35,34 35,48 44,54 42,57 32,53 22,57 20,54 29,48 29,34 6,38 5,31" fill="#fef3c7" stroke="#d97706" strokeWidth="1.3" />
+        <line x1="32" y1="53" x2="32" y2="61" stroke="#fbbf24" strokeWidth="3.2" strokeLinecap="round" />
+        {/* Spinning prop arc */}
+        <line x1="17" y1="8" x2="47" y2="8" stroke="#fde047" strokeWidth="2.6" strokeLinecap="round" />
+        {/* Wingtip speed pods */}
+        <rect x="4" y="29" width="3.5" height="10" rx="1.75" fill="#d97706" />
+        <rect x="56.5" y="29" width="3.5" height="10" rx="1.75" fill="#d97706" />
+        {/* Broad rounded aerobatic wings */}
+        <path d="M32 21 L57 29 Q60 33 56 38 L35 34 L35 48 L44 54 L42 57 L32 53 L22 57 L20 54 L29 48 L29 34 L8 38 Q4 33 7 29 Z" fill="#fef3c7" stroke="#d97706" strokeWidth="1.4" />
         {/* Gold fuselage */}
-        <polygon points="32,9 36,21 35,53 32,56 29,53 28,21" fill="#d97706" />
-        <ellipse cx="32" cy="21" rx="2.5" ry="4.5" fill="#0f172a" />
+        <polygon points="32,8 36,21 35,53 32,56 29,53 28,21" fill="#d97706" stroke="#fde68a" strokeWidth="0.7" />
+        <ellipse cx="32" cy="21" rx="2.6" ry="4.8" fill="#0f172a" />
       </svg>
     );
   }
@@ -230,29 +247,38 @@ function AirplaneEmblem({ variant }: { variant: AirplaneVariant }) {
     return (
       <svg
         viewBox="0 0 64 64"
-        className="h-12 w-12 shrink-0 rounded-xl border border-emerald-400/45 bg-slate-950 p-1"
+        className="h-12 w-12 shrink-0 rounded-xl border border-emerald-400/50 bg-slate-950 p-1"
         aria-hidden="true"
       >
-        {/* Wingtip rails */}
-        <line x1="7" y1="34" x2="7" y2="48" stroke="#6ee7b7" strokeWidth="2.2" strokeLinecap="round" />
-        <line x1="57" y1="34" x2="57" y2="48" stroke="#6ee7b7" strokeWidth="2.2" strokeLinecap="round" />
-        {/* Swept emerald wings */}
-        <polygon points="32,22 57,38 55,44 36,39 36,48 46,55 44,58 32,53 20,58 18,55 28,48 28,39 9,44 7,38" fill="#059669" stroke="#6ee7b7" strokeWidth="1.1" />
+        <line x1="27" y1="53" x2="27" y2="61" stroke="#34d399" strokeWidth="3" strokeLinecap="round" />
+        <line x1="37" y1="53" x2="37" y2="61" stroke="#34d399" strokeWidth="3" strokeLinecap="round" />
+        {/* Luminous wingtip laser rails */}
+        <line x1="6" y1="31" x2="6" y2="49" stroke="#6ee7b7" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="58" y1="31" x2="58" y2="49" stroke="#6ee7b7" strokeWidth="2.4" strokeLinecap="round" />
+        {/* Swept arrow emerald wings */}
+        <polygon points="32,20 57,38 55,44 37,39 39,52 46,56 44,58 32,52 20,58 18,56 25,52 27,39 9,44 7,38" fill="#059669" stroke="#6ee7b7" strokeWidth="1.2" />
+        {/* Triple vertical tail booms */}
+        <line x1="23" y1="43" x2="23" y2="55" stroke="#a7f3d0" strokeWidth="1.8" />
+        <line x1="41" y1="43" x2="41" y2="55" stroke="#a7f3d0" strokeWidth="1.8" />
         {/* Titanium fuselage */}
-        <polygon points="32,7 36,22 35,54 32,57 29,54 28,22" fill="#cbd5e1" />
-        <ellipse cx="32" cy="19" rx="2.3" ry="4.8" fill="#0f172a" />
+        <polygon points="32,5 36,22 35,54 32,57 29,54 28,22" fill="#cbd5e1" stroke="#065f46" strokeWidth="0.7" />
+        <ellipse cx="32" cy="18" rx="2.4" ry="5" fill="#064e3b" stroke="#6ee7b7" strokeWidth="0.8" />
       </svg>
     );
   }
   return (
     <svg
       viewBox="0 0 64 64"
-      className="h-12 w-12 shrink-0 rounded-xl border border-sky-400/45 bg-slate-950 p-1"
+      className="h-12 w-12 shrink-0 rounded-xl border border-sky-400/50 bg-slate-950 p-1"
       aria-hidden="true"
     >
-      <polygon points="32,23 58,39 56,44 36,39 36,49 45,55 43,58 32,53 21,58 19,55 28,49 28,39 8,44 6,39" fill="#e2e8f0" stroke="#1d4ed8" strokeWidth="1.2" />
-      <polygon points="32,7 36,23 35,54 32,57 29,54 28,23" fill="#1d4ed8" />
-      <ellipse cx="32" cy="19" rx="2.3" ry="4.8" fill="#38bdf8" />
+      <line x1="28" y1="53" x2="28" y2="61" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" />
+      <line x1="36" y1="53" x2="36" y2="61" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" />
+      <line x1="7" y1="34" x2="7" y2="48" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
+      <line x1="57" y1="34" x2="57" y2="48" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
+      <polygon points="32,22 57,39 55,44 36,39 36,49 45,55 43,58 32,53 21,58 19,55 28,49 28,39 9,44 7,39" fill="#e2e8f0" stroke="#1d4ed8" strokeWidth="1.3" />
+      <polygon points="32,5 36,23 35,54 32,57 29,54 28,23" fill="#1d4ed8" stroke="#fbbf24" strokeWidth="0.6" />
+      <ellipse cx="32" cy="18" rx="2.4" ry="5.2" fill="#38bdf8" stroke="#0c4a6e" strokeWidth="0.6" />
     </svg>
   );
 }
@@ -299,6 +325,7 @@ export function MainMenu({
   const activePlane =
     AIRPLANE_CLASSES.find((a) => a.id === airplaneVariant) ?? AIRPLANE_CLASSES[0];
   const isAirOnly = gameMode === 'air_combat';
+  const isNoVehicles = gameMode === 'no_vehicles';
 
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-gradient-to-r from-slate-950/10 via-slate-950/45 to-slate-950/85 p-4 sm:p-6 md:justify-end md:pr-8 lg:pr-12">
@@ -326,8 +353,8 @@ export function MainMenu({
         </div>
       </div>
 
-      <div className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-slate-950/94 p-5 sm:p-7 shadow-2xl">
-        <div className="flex flex-col gap-3.5">
+      <div className="flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-slate-950/94 shadow-2xl">
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-5 sm:p-7">
           <div className="flex flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-amber-400">
               <span>{isAirOnly ? 'Combat Aérien 3D' : 'Battle Royale 3D'}</span>
@@ -353,7 +380,9 @@ export function MainMenu({
             <p className="max-w-xl text-xs sm:text-sm leading-relaxed text-slate-300">
               {isAirOnly
                 ? `Démarrez directement en plein vol aux commandes d’un avion dans un ciel infini parsemé de nuages et de morceaux de terre flottants${botCount >= 400 ? ' (carte agrandie ×3)' : ''} — et affrontez ${botCount} avions IA avec radar avant/arrière et missile autoguidé.`
-                : `Choisissez votre combattant, sautez du bus volant, pilotez avions, hélicoptères, bateaux et voitures, et affrontez ${botCount === 0 ? 'le terrain en solo' : `jusqu’à ${botCount} bots IA`}.`}
+                : isNoVehicles
+                  ? `Choisissez votre combattant, sautez du bus volant et survivez sur l’île entièrement à pied — sans voitures, F1, hélicos, bateaux ni avions — face à ${botCount === 0 ? 'le terrain en solo' : `jusqu’à ${botCount} bots IA`}.`
+                  : `Choisissez votre combattant, sautez du bus volant, pilotez avions, hélicoptères, bateaux et voitures, et affrontez ${botCount === 0 ? 'le terrain en solo' : `jusqu’à ${botCount} bots IA`}.`}
             </p>
           </div>
 
@@ -363,10 +392,11 @@ export function MainMenu({
               <Plane className="h-3.5 w-3.5 text-sky-400" />
               Mode de jeu
             </span>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {GAME_MODES.map((m) => {
                 const selected = gameMode === m.id;
                 const airCard = m.id === 'air_combat';
+                const footCard = m.id === 'no_vehicles';
                 return (
                   <button
                     key={m.id}
@@ -376,7 +406,9 @@ export function MainMenu({
                       selected
                         ? airCard
                           ? 'border-sky-400 bg-sky-950/55 ring-1 ring-sky-400/75'
-                          : 'border-amber-400 bg-amber-950/45 ring-1 ring-amber-400/75'
+                          : footCard
+                            ? 'border-emerald-400 bg-emerald-950/50 ring-1 ring-emerald-400/75'
+                            : 'border-amber-400 bg-amber-950/45 ring-1 ring-amber-400/75'
                         : 'border-white/10 bg-slate-950/75 hover:border-white/25 hover:bg-slate-900/90'
                     }`}
                   >
@@ -385,7 +417,15 @@ export function MainMenu({
                         {m.label}
                       </span>
                       {selected && (
-                        <Check className={`h-4 w-4 ${airCard ? 'text-sky-300' : 'text-amber-300'}`} />
+                        <Check
+                          className={`h-4 w-4 ${
+                            airCard
+                              ? 'text-sky-300'
+                              : footCard
+                                ? 'text-emerald-300'
+                                : 'text-amber-300'
+                          }`}
+                        />
                       )}
                     </div>
                     <span className="text-[11px] leading-snug text-slate-400">
@@ -680,15 +720,30 @@ export function MainMenu({
             <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-slate-900/80 p-3.5 text-xs sm:grid-cols-3">
               <div>
                 <div className="font-semibold text-white">Pilotage Cockpit</div>
-                <div className="text-slate-400">Souris / Q·D Piloter · Z/S Vitesse · Espace/C Altitude</div>
+                <div className="text-slate-400">Souris / Q·D Piloter · Z/S Vitesse · Espace Monter · C/Ctrl Piqué</div>
               </div>
               <div>
                 <div className="font-semibold text-white">Lasers & Missile Auto</div>
-                <div className="text-slate-400">Clic G Lasers avant · Clic D Missile autoguidé (10s blocage · 15s récup.)</div>
+                <div className="text-slate-400">Clic G Lasers avant (&lt; 100 m) · Clic D Missile autoguidé (10s blocage · 15s récup.)</div>
               </div>
               <div>
-                <div className="font-semibold text-white">Moteur & Essence</div>
-                <div className="text-slate-400">M Arrêt moteur · Shift/U Turbo · R Bidon (+50% essence)</div>
+                <div className="font-semibold text-white">Manœuvres & Turbo</div>
+                <div className="text-slate-400">X Boucle verticale · V Virage 180° en hauteur · Shift/U Turbo · M Moteur</div>
+              </div>
+            </div>
+          ) : isNoVehicles ? (
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/10 bg-slate-900/80 p-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <div className="font-semibold text-white">Bus & Déplacement</div>
+                <div className="text-slate-400">Espace sauter/planeur · ZQSD/WASD · Shift / U sprint</div>
+              </div>
+              <div>
+                <div className="font-semibold text-white">Caméra & Combat</div>
+                <div className="text-slate-400">Souris · Clic G tirer · O / Clic D viseur · I recalibrage</div>
+              </div>
+              <div>
+                <div className="font-semibold text-white">Combat à pied</div>
+                <div className="text-slate-400">E ouvrir coffre/ramasser · R recharger · 1/2/3 armes</div>
               </div>
             </div>
           ) : (
@@ -758,6 +813,9 @@ export function MainMenu({
             </div>
           </div>
 
+        </div>
+
+        <div className="shrink-0 border-t border-white/10 bg-slate-950/98 px-5 py-3.5 sm:px-7">
           <div className="flex flex-col gap-2.5 sm:flex-row">
             <button
               type="button"
@@ -841,21 +899,23 @@ export function PauseModal({
             <span className="text-xs font-medium text-slate-200">
               Mode de jeu (prochaine partie)
             </span>
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-950 p-1">
               {GAME_MODES.map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => onGameModeChange(m.id)}
-                  className={`rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`rounded-md px-1.5 py-1.5 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     gameMode === m.id
                       ? m.id === 'air_combat'
                         ? 'bg-sky-500 text-slate-950 font-semibold'
-                        : 'bg-amber-500 text-slate-950 font-semibold'
+                        : m.id === 'no_vehicles'
+                          ? 'bg-emerald-500 text-slate-950 font-semibold'
+                          : 'bg-amber-500 text-slate-950 font-semibold'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {m.label}
+                  {m.shortLabel}
                 </button>
               ))}
             </div>

@@ -2,7 +2,7 @@ import type * as THREE from 'three';
 
 export type GamePhase = 'menu' | 'playing' | 'paused' | 'victory' | 'defeat';
 
-export type GameMode = 'battle_royale' | 'air_combat';
+export type GameMode = 'battle_royale' | 'air_combat' | 'no_vehicles';
 
 export interface GameModeMeta {
   id: GameMode;
@@ -23,6 +23,12 @@ export const GAME_MODES: GameModeMeta[] = [
     label: 'Avions uniquement',
     shortLabel: 'Avions seuls',
     description: 'Ciel infini, nuages, morceaux de terre flottants et avions uniquement — aucune carte au sol.',
+  },
+  {
+    id: 'no_vehicles',
+    label: 'Sans véhicules',
+    shortLabel: 'Sans véhicules',
+    description: 'Battle Royale à pied : bus volant, coffres et combats d’armes sans aucun véhicule ni bidon.',
   },
 ];
 
@@ -352,7 +358,7 @@ export const AIRPLANE_CLASSES: AirplaneClassMeta[] = [
     name: 'Éclair Émeraude',
     role: 'Chasseur Flèche',
     badge: 'Cadence',
-    description: 'Triple dérive, grand réservoir et canons laser à très haute cadence.',
+    description: 'Triple dérive, cellule profilée et canons laser à très haute cadence.',
     primaryHex: '#059669',
     accentHex: '#6ee7b7',
     maxHp: 480,
@@ -442,6 +448,11 @@ export interface AirRadarBlip {
 export interface AirCockpitHudState {
   rollRad: number;
   pitchRad: number;
+  pitchDeg: number;
+  isDiving: boolean;
+  maneuverKind: 'none' | 'immelmann' | 'chandelle';
+  maneuverProgress: number;
+  immelmannCooldownSec: number;
   lockTargetUid: number | null;
   lockSeconds: number;
   lockRequiredSeconds: number;

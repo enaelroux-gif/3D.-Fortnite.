@@ -71,6 +71,12 @@ const MAX_TRACERS = 480;
 const MAX_PARTICLES = 150;
 const AIR_LOCK_REQUIRED_SEC = 10.0;
 const AIR_HOMING_COOLDOWN_SEC = 15.0;
+const AIR_COMBAT_LASER_RANGE = 100;
+const AIR_COMBAT_MAX_CLIMB_RAD = 1.32;
+const AIR_COMBAT_MAX_DIVE_RAD = -1.32;
+const AIR_IMMELMANN_DURATION_SEC = 1.75;
+const AIR_CHANDELLE_DURATION_SEC = 2.15;
+const AIR_IMMELMANN_COOLDOWN_SEC = 0.65;
 
 interface ActiveProjectile {
   active: boolean;
@@ -702,6 +708,13 @@ export class BattleRoyaleEngine {
   private airMouseTurnAccum = 0;
   private airMissileWarnReason: 'none' | 'need_lock' | 'cooldown' = 'none';
   private airMissileWarnTimer = 0;
+  private airManeuverKind: 'none' | 'immelmann' | 'chandelle' = 'none';
+  private airImmelmannProgress = 0;
+  private airImmelmannCooldown = 0;
+  private airImmelmannStartYaw = 0;
+  private airImmelmannStartPitch = 0;
+  private airImmelmannStartRoll = 0;
+  private airImmelmannRollDir = 1;
 
   // Match telemetry
   private eliminations = 0;
@@ -1191,7 +1204,7 @@ export class BattleRoyaleEngine {
     this.camPivotHeight = 1.58;
     this.autoAimLocked = false;
     this.activeVehicle = playerSpawnPlane;
-    this.fuelCans = airOnly ? 2 : 0;
+    this.fuelCans = 0;
     this.isRefueling = false;
     this.nearbyGasStationName = null;
     this.refuelSoundCooldown = 0;
@@ -1202,6 +1215,13 @@ export class BattleRoyaleEngine {
     this.airMouseTurnAccum = 0;
     this.airMissileWarnReason = 'none';
     this.airMissileWarnTimer = 0;
+    this.airManeuverKind = 'none';
+    this.airImmelmannProgress = 0;
+    this.airImmelmannCooldown = 0;
+    this.airImmelmannStartYaw = 0;
+    this.airImmelmannStartPitch = 0;
+    this.airImmelmannStartRoll = 0;
+    this.airImmelmannRollDir = 1;
 
     this.eliminations = 0;
     this.damageDealt = 0;
@@ -1281,7 +1301,7 @@ export class BattleRoyaleEngine {
     if (this.gameMode === 'air_combat' && !AIR_COMBAT_BOT_OPTIONS.includes(this.botCount)) {
       this.botCount = 100;
     } else if (
-      this.gameMode === 'battle_royale' &&
+      this.gameMode !== 'air_combat' &&
       !BATTLE_ROYALE_BOT_OPTIONS.includes(this.botCount)
     ) {
       this.botCount = 100;
@@ -1504,6 +1524,14 @@ export class BattleRoyaleEngine {
       this.uKeyDownAt = performance.now();
     } else if ((e.code === 'KeyM' || k === 'm') && !e.repeat) {
       this.toggleVehicleEngine();
+    } else if ((e.code === 'KeyX' || k === 'x') && !e.repeat) {
+      if (this.gameMode === 'air_combat') {
+        this.tryStartAirManeuver('immelmann');
+      }
+    } else if ((e.code === 'KeyV' || k === 'v') && !e.repeat) {
+      if (this.gameMode === 'air_combat') {
+        this.tryStartAirManeuver('chandelle');
+      }
     } else if ((e.code === 'KeyC' || k === 'c' || e.code === 'ControlLeft') && !e.repeat) {
       if (this.dropState !== 'ground' || this.activeVehicle) return;
       this.isCrouching = !this.isCrouching;
@@ -1636,10 +1664,19 @@ export class BattleRoyaleEngine {
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
       }
+      if (this.airManeuverKind !== 'none') {
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+        return;
+      }
       if (dx !== 0 || dy !== 0) {
         const turnDelta = -dx * airSens;
         v.yaw += turnDelta;
-        v.pitch = THREE.MathUtils.clamp(v.pitch - dy * airSens, -0.58, 0.62);
+        v.pitch = THREE.MathUtils.clamp(
+          v.pitch - dy * airSens,
+          AIR_COMBAT_MAX_DIVE_RAD,
+          AIR_COMBAT_MAX_CLIMB_RAD,
+        );
         this.airMouseTurnAccum = THREE.MathUtils.clamp(
           this.airMouseTurnAccum + turnDelta * 4.5,
           -1,
@@ -1772,7 +1809,7 @@ export class BattleRoyaleEngine {
     const v = this.activeVehicle;
     if (!v || v.destroyed || v.kind !== 'airplane') return;
     if (v.engineOff) {
-      if (v.fuel <= 0) return;
+      if (this.gameMode !== 'air_combat' && v.fuel <= 0) return;
       v.engineOff = false;
       this.sound.playVehicleEnter(true);
     } else {
@@ -1783,6 +1820,7 @@ export class BattleRoyaleEngine {
   }
 
   private tryUseFuelCanInVehicle() {
+    if (this.gameMode === 'air_combat' || this.gameMode === 'no_vehicles') return;
     const v = this.activeVehicle;
     if (!v || v.destroyed || this.fuelCans <= 0) return;
     if (v.fuel >= v.maxFuel - 0.5) return;
@@ -2269,7 +2307,7 @@ export class BattleRoyaleEngine {
     const sideOffset =
       (v.kind === 'airplane' ? (isRocketPod ? 6.05 : 4.75) : isRocketPod ? 2.05 : 1.55) *
       sideSign;
-    const localY = v.kind === 'airplane' ? (isRocketPod ? 1.24 : 1.32) : isRocketPod ? 1.12 : 1.16;
+    const localY = v.kind === 'airplane' ? 1.24 : isRocketPod ? 1.12 : 1.16;
     const localZ = v.kind === 'airplane' ? (isRocketPod ? 1.15 : 2.35) : isRocketPod ? 1.0 : 1.95;
 
     v.group.updateMatrixWorld(true);
@@ -2485,7 +2523,7 @@ export class BattleRoyaleEngine {
         dy * inv,
         dz * inv,
         isAirCombatLaser ? 420 : 320,
-        isAirCombatLaser ? 650 : 540,
+        isAirCombatLaser ? AIR_COMBAT_LASER_RANGE : 540,
         airClassMeta ? airClassMeta.laserDamage : 28,
         0,
         'Vous',
@@ -4035,24 +4073,26 @@ export class BattleRoyaleEngine {
       this.tryVehicleFireCannon();
     }
 
-    // Check nearby gas station for automatic refueling
+    // Check nearby gas station for automatic refueling (disabled in air_combat)
     this.isRefueling = false;
     this.nearbyGasStationName = null;
     this.refuelSoundCooldown = Math.max(0, this.refuelSoundCooldown - dt);
-    for (let i = 0; i < this.world.gasStations.length; i++) {
-      const gs = this.world.gasStations[i];
-      const dg = Math.hypot(v.x - gs.x, v.z - gs.z);
-      if (dg <= gs.radius && Math.abs(v.y - gs.y) < 6.5) {
-        this.nearbyGasStationName = gs.name;
-        if (v.fuel < v.maxFuel - 0.1 && Math.abs(v.speed) < 12) {
-          v.fuel = Math.min(v.maxFuel, v.fuel + 26 * dt);
-          this.isRefueling = true;
-          if (this.refuelSoundCooldown <= 0) {
-            this.sound.playRefuel();
-            this.refuelSoundCooldown = 0.85;
+    if (this.gameMode !== 'air_combat') {
+      for (let i = 0; i < this.world.gasStations.length; i++) {
+        const gs = this.world.gasStations[i];
+        const dg = Math.hypot(v.x - gs.x, v.z - gs.z);
+        if (dg <= gs.radius && Math.abs(v.y - gs.y) < 6.5) {
+          this.nearbyGasStationName = gs.name;
+          if (v.fuel < v.maxFuel - 0.1 && Math.abs(v.speed) < 12) {
+            v.fuel = Math.min(v.maxFuel, v.fuel + 26 * dt);
+            this.isRefueling = true;
+            if (this.refuelSoundCooldown <= 0) {
+              this.sound.playRefuel();
+              this.refuelSoundCooldown = 0.85;
+            }
           }
+          break;
         }
-        break;
       }
     }
 
@@ -4063,7 +4103,7 @@ export class BattleRoyaleEngine {
       this.keyCodesDown.has('ShiftRight') ||
       this.keyCodesDown.has('KeyU') ||
       this.keysDown.has('u');
-    const hasFuel = v.fuel > 0;
+    const hasFuel = this.gameMode === 'air_combat' ? true : v.fuel > 0;
 
     if (v.kind === 'car') {
       const isF1 = v.variant === 'formula1';
@@ -4405,21 +4445,36 @@ export class BattleRoyaleEngine {
 
       const airOnly = this.gameMode === 'air_combat';
       const engineRunning = hasFuel && !v.engineOff;
+      if (airOnly && this.airImmelmannCooldown > 0) {
+        this.airImmelmannCooldown = Math.max(0, this.airImmelmannCooldown - dt);
+      }
+      if (airOnly && (!engineRunning || v.destroyed) && this.airManeuverKind !== 'none') {
+        this.airManeuverKind = 'none';
+        this.airImmelmannProgress = 0;
+        v.roll = 0;
+        v.pitch = THREE.MathUtils.clamp(v.pitch, AIR_COMBAT_MAX_DIVE_RAD, AIR_COMBAT_MAX_CLIMB_RAD);
+      }
 
       if (engineRunning) {
-        const burnRate = airOnly ? 0.52 : 1.0;
-        const burn = (boost ? 2.9 : v.airborne ? 1.55 : throttle !== 0 ? 0.9 : 0.2) * burnRate;
-        v.fuel = Math.max(0, v.fuel - burn * dt);
+        if (airOnly) {
+          v.fuel = v.maxFuel;
+        } else {
+          const burn = boost ? 2.9 : v.airborne ? 1.55 : throttle !== 0 ? 0.9 : 0.2;
+          v.fuel = Math.max(0, v.fuel - burn * dt);
+        }
       }
 
       const airClassMeta = airOnly ? getAirplaneClassMeta(v.variant as AirplaneVariant) : null;
-      const maxSpeed = airClassMeta
+      const baseMaxSpeed = airClassMeta
         ? boost
           ? airClassMeta.boostSpeed
           : airClassMeta.maxSpeed
         : boost
           ? 62
           : 48;
+      const inManeuver = airOnly && this.airManeuverKind !== 'none';
+      const isSteepDive = airOnly && !inManeuver && v.pitch < -0.2;
+      const maxSpeed = isSteepDive ? baseMaxSpeed * 1.26 : baseMaxSpeed;
       if (throttle > 0 && engineRunning) {
         v.speed = Math.min(maxSpeed, v.speed + (boost ? 24 : 17) * dt);
       } else if (throttle < 0 && (engineRunning || v.airborne)) {
@@ -4434,10 +4489,19 @@ export class BattleRoyaleEngine {
         else v.speed -= Math.sign(v.speed) * drag;
       }
 
+      // Gravity acceleration when diving steeply & gentle energy bleed when climbing steeply (air_combat only)
+      if (airOnly && !inManeuver) {
+        if (v.pitch < -0.18) {
+          v.speed = Math.min(maxSpeed, v.speed + Math.sin(-v.pitch) * 28 * dt);
+        } else if (v.pitch > 0.34 && v.speed > 18) {
+          v.speed = Math.max(18, v.speed - Math.sin(v.pitch) * 9 * dt);
+        }
+      }
+
       const turnMult = airClassMeta ? airClassMeta.turnRateMult : 1;
       const yawRate =
         (v.airborne ? 1.35 : 1.15 * Math.min(1, Math.abs(v.speed) / 6)) * turnMult;
-      const yawDelta = steerInput * yawRate * dt;
+      const yawDelta = inManeuver ? 0 : steerInput * yawRate * dt;
       v.yaw += yawDelta;
       if (airOnly) {
         this.camYaw = v.yaw + Math.PI;
@@ -4460,26 +4524,77 @@ export class BattleRoyaleEngine {
       }
 
       if (v.airborne) {
-        if (!engineRunning) {
+        const maneuverKind = airOnly ? this.airManeuverKind : 'none';
+        const inImmelmann = maneuverKind !== 'none';
+        if (maneuverKind === 'immelmann') {
+          this.airImmelmannProgress = Math.min(
+            1,
+            this.airImmelmannProgress + dt / AIR_IMMELMANN_DURATION_SEC,
+          );
+          const p = this.airImmelmannProgress;
+          const pT = THREE.MathUtils.clamp(p / 0.78, 0, 1);
+          const smoothP = pT * pT * (3 - 2 * pT);
+          const rT = THREE.MathUtils.clamp((p - 0.56) / 0.44, 0, 1);
+          const smoothR = rT * rT * (3 - 2 * rT);
+          v.pitch =
+            this.airImmelmannStartPitch + (Math.PI - this.airImmelmannStartPitch) * smoothP;
+          v.roll =
+            this.airImmelmannStartRoll +
+            (this.airImmelmannRollDir * Math.PI - this.airImmelmannStartRoll) * smoothR;
+          v.speed = THREE.MathUtils.damp(v.speed, Math.max(36, baseMaxSpeed * 0.78), 3.0, dt);
+        } else if (maneuverKind === 'chandelle') {
+          this.airImmelmannProgress = Math.min(
+            1,
+            this.airImmelmannProgress + dt / AIR_CHANDELLE_DURATION_SEC,
+          );
+          const p = this.airImmelmannProgress;
+          const smoothP = p * p * (3 - 2 * p);
+          // Sweeping 180° horizontal turn while climbing gracefully upward (right-side up)
+          v.yaw = this.airImmelmannStartYaw + this.airImmelmannRollDir * Math.PI * smoothP;
+          v.pitch = THREE.MathUtils.clamp(
+            this.airImmelmannStartPitch * (1 - smoothP) + Math.sin(p * Math.PI) * 0.88,
+            -0.95,
+            1.15,
+          );
+          v.roll =
+            this.airImmelmannStartRoll * (1 - smoothP) +
+            Math.sin(p * Math.PI) * (-this.airImmelmannRollDir * 1.18);
+          v.speed = THREE.MathUtils.damp(v.speed, Math.max(38, baseMaxSpeed * 0.82), 3.0, dt);
+        } else if (!engineRunning) {
           // Engine stopped or fuel empty: climbing is impossible, but diving (C) & steering (Q/D) remain active
           if (climbInput < 0) {
-            v.pitch = THREE.MathUtils.clamp(v.pitch + climbInput * 0.72 * dt, -0.5, -0.04);
+            v.pitch = THREE.MathUtils.clamp(
+              v.pitch + climbInput * (airOnly ? 1.15 : 0.72) * dt,
+              airOnly ? -1.15 : -0.5,
+              -0.04,
+            );
           } else {
             v.pitch = THREE.MathUtils.damp(v.pitch, -0.1, 1.8, dt);
           }
         } else if (climbInput !== 0) {
-          v.pitch = THREE.MathUtils.clamp(v.pitch + climbInput * 0.72 * dt, airOnly ? -0.58 : -0.48, airOnly ? 0.62 : 0.54);
+          const pitchRate = airOnly ? 1.28 : 0.72;
+          v.pitch = THREE.MathUtils.clamp(
+            v.pitch + climbInput * pitchRate * dt,
+            airOnly ? AIR_COMBAT_MAX_DIVE_RAD : -0.48,
+            airOnly ? AIR_COMBAT_MAX_CLIMB_RAD : 0.54,
+          );
         } else if (!airOnly) {
           v.pitch = THREE.MathUtils.damp(v.pitch, 0.01, 1.3, dt);
         }
 
         const airMapScale = airOnly ? this.getAirMapScale() : 1;
-        const maxAirAlt = airOnly ? (airMapScale > 1 ? 225 : 182) : 165;
+        const baseMaxAirAlt = airOnly ? (airMapScale > 1 ? 225 : 182) : 165;
+        const maxAirAlt = inImmelmann ? baseMaxAirAlt + 55 : baseMaxAirAlt;
         const horizSpd = v.speed * Math.cos(v.pitch);
         const vertSpd = v.speed * Math.sin(v.pitch);
+        const nextY = v.y + vertSpd * dt;
+        const clampedY =
+          airOnly && !inImmelmann && v.y > baseMaxAirAlt
+            ? Math.min(v.y, nextY)
+            : Math.min(maxAirAlt, nextY);
         _vehPosTmp.set(
           v.x + Math.sin(v.yaw) * horizSpd * dt,
-          Math.min(maxAirAlt, v.y + vertSpd * dt),
+          clampedY,
           v.z + Math.cos(v.yaw) * horizSpd * dt,
         );
 
@@ -4496,6 +4611,12 @@ export class BattleRoyaleEngine {
             const impactDmg = Math.max(45, Math.round(v.speed * 2.4));
             v.speed = Math.max(15, v.speed * 0.55);
             _vehPosTmp.y += 1.4;
+            if (this.airManeuverKind !== 'none') {
+              this.airManeuverKind = 'none';
+              this.airImmelmannProgress = 0;
+              this.airImmelmannCooldown = AIR_IMMELMANN_COOLDOWN_SEC;
+              v.roll = 0;
+            }
             v.pitch = Math.max(0.18, v.pitch);
             this.spawnImpactParticles(_vehPosTmp.x, _vehPosTmp.y + 1.0, _vehPosTmp.z, 0xfbbf24, 8);
             this.damageVehicle(v, impactDmg, -1, 'Collision');
@@ -4518,10 +4639,13 @@ export class BattleRoyaleEngine {
         }
 
         if (airOnly) {
-          // Pure sky floor: cushion smoothly above the lower cloud sea (no invisible ground or ocean)
+          // Pure sky floor: cushion steep dives smoothly above the lower cloud sea
+          if (v.y < 24 && !inImmelmann && v.pitch < -0.25) {
+            v.pitch = THREE.MathUtils.damp(v.pitch, 0.14, 4.2, dt);
+          }
           if (v.y < 14) {
             v.y = Math.max(10, v.y);
-            if (v.pitch < 0.08) {
+            if (!inImmelmann && v.pitch < 0.08) {
               v.pitch = THREE.MathUtils.damp(v.pitch, 0.14, 5, dt);
             }
           }
@@ -4560,12 +4684,29 @@ export class BattleRoyaleEngine {
             }
           }
         }
-        const combinedSteer = airOnly
-          ? THREE.MathUtils.clamp(steerInput + this.airMouseTurnAccum, -1, 1)
-          : steerInput;
-        v.roll = THREE.MathUtils.damp(v.roll, -combinedSteer * 0.52, 5.5, dt);
-        if (airOnly) {
-          this.airMouseTurnAccum = THREE.MathUtils.damp(this.airMouseTurnAccum, 0, 7.5, dt);
+        if (inImmelmann) {
+          if (this.airImmelmannProgress >= 1) {
+            const finalYaw =
+              maneuverKind === 'chandelle'
+                ? this.airImmelmannStartYaw + this.airImmelmannRollDir * Math.PI
+                : v.yaw + Math.PI;
+            v.yaw = Math.atan2(Math.sin(finalYaw), Math.cos(finalYaw));
+            v.pitch = 0;
+            v.roll = 0;
+            this.camYaw = v.yaw + Math.PI;
+            this.camPitch = 0;
+            this.airManeuverKind = 'none';
+            this.airImmelmannProgress = 0;
+            this.airImmelmannCooldown = AIR_IMMELMANN_COOLDOWN_SEC;
+          }
+        } else {
+          const combinedSteer = airOnly
+            ? THREE.MathUtils.clamp(steerInput + this.airMouseTurnAccum, -1, 1)
+            : steerInput;
+          v.roll = THREE.MathUtils.damp(v.roll, -combinedSteer * 0.52, 5.5, dt);
+          if (airOnly) {
+            this.airMouseTurnAccum = THREE.MathUtils.damp(this.airMouseTurnAccum, 0, 7.5, dt);
+          }
         }
       } else {
         // Taxiing on runway / ground
@@ -4888,6 +5029,40 @@ export class BattleRoyaleEngine {
     for (let i = 0; i < v.tailRotorParts.length; i++) {
       v.tailRotorParts[i].rotation.x = v.propSpin * 1.65;
     }
+  }
+
+  private tryStartAirManeuver(kind: 'immelmann' | 'chandelle') {
+    if (
+      this.gameMode !== 'air_combat' ||
+      this.phase !== 'playing' ||
+      !this.playerAlive ||
+      !this.activeVehicle ||
+      this.activeVehicle.kind !== 'airplane' ||
+      this.activeVehicle.destroyed ||
+      this.activeVehicle.engineOff ||
+      this.airManeuverKind !== 'none' ||
+      this.airImmelmannCooldown > 0
+    ) {
+      return;
+    }
+    const v = this.activeVehicle;
+    const steerLeft = this.keysDown.has('q') || this.keysDown.has('a') || this.keyCodesDown.has('ArrowLeft');
+    const steerRight = this.keysDown.has('d') || this.keyCodesDown.has('ArrowRight');
+    const turnHint = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0);
+    this.airManeuverKind = kind;
+    this.airImmelmannProgress = 0;
+    this.airImmelmannStartYaw = v.yaw;
+    this.airImmelmannStartPitch = v.pitch;
+    this.airImmelmannStartRoll = v.roll;
+    if (kind === 'chandelle') {
+      this.airImmelmannRollDir = turnHint !== 0 ? turnHint : v.roll > 0.05 ? -1 : 1;
+      v.speed = Math.max(v.speed, 36);
+    } else {
+      this.airImmelmannRollDir = v.roll < -0.05 ? -1 : 1;
+      v.speed = Math.max(v.speed, 34);
+    }
+    this.airMouseTurnAccum = 0;
+    this.sound.playPickup();
   }
 
   private updateAirCombatLock(v: VehicleEntity, dt: number) {
@@ -5224,13 +5399,13 @@ export class BattleRoyaleEngine {
       const pz = this.playerPos.z;
       if (this.gameMode === 'air_combat' && this.menuAirplane) {
         if (this.playerRig) this.playerRig.root.visible = false;
-        this.menuAirplane.yaw = 0.55 + t * 0.36;
-        this.menuAirplane.roll = Math.sin(t * 0.85) * 0.14;
-        this.menuAirplane.pitch = Math.sin(t * 0.55) * 0.05;
-        this.menuAirplane.propSpin += 18 * dt;
+        this.menuAirplane.yaw = 0.58 + t * 0.42;
+        this.menuAirplane.roll = Math.sin(t * 0.9) * 0.18;
+        this.menuAirplane.pitch = Math.sin(t * 0.6) * 0.06;
+        this.menuAirplane.propSpin += 20 * dt;
         this.syncVehicleTransform(this.menuAirplane);
-        this.camera.position.set(px - 10.2, py + 4.4, pz + 13.8);
-        this.camera.lookAt(px + 3.2, py + 1.8, pz);
+        this.camera.position.set(px - 10.6, py + 4.9, pz + 14.4);
+        this.camera.lookAt(px + 3.0, py + 1.85, pz);
       } else {
         // Live 3D rotating showcase of the selected hero overlooking the island
         if (this.playerRig) {
@@ -5363,7 +5538,7 @@ export class BattleRoyaleEngine {
                 dirY * inv,
                 dirZ * inv,
                 projSpeed,
-                isAirDogfight ? 410 : 280,
+                isAirDogfight ? AIR_COMBAT_LASER_RANGE : 280,
                 veh.kind === 'boat' ? 22 : isAirDogfight ? 11 : 16,
                 bot.id,
                 bot.name,
@@ -5524,9 +5699,20 @@ export class BattleRoyaleEngine {
       vehicleSpeedKmh: this.activeVehicle ? Math.round(Math.abs(this.activeVehicle.speed) * 3.6) : 0,
       vehicleHp: this.activeVehicle ? Math.ceil(this.activeVehicle.hp) : null,
       vehicleMaxHp: this.activeVehicle ? this.activeVehicle.maxHp : null,
-      fuelCans: this.fuelCans,
-      vehicleFuel: this.activeVehicle ? Math.ceil(this.activeVehicle.fuel) : null,
-      vehicleMaxFuel: this.activeVehicle ? this.activeVehicle.maxFuel : null,
+      fuelCans:
+        this.gameMode === 'air_combat' || this.gameMode === 'no_vehicles' ? 0 : this.fuelCans,
+      vehicleFuel:
+        this.gameMode === 'air_combat'
+          ? null
+          : this.activeVehicle
+            ? Math.ceil(this.activeVehicle.fuel)
+            : null,
+      vehicleMaxFuel:
+        this.gameMode === 'air_combat'
+          ? null
+          : this.activeVehicle
+            ? this.activeVehicle.maxFuel
+            : null,
       vehicleHasWeapons: Boolean(this.activeVehicle?.hasWeapons),
       vehicleHasRockets: Boolean(this.activeVehicle?.hasRockets),
       vehicleRocketReadyRatio: this.activeVehicle
@@ -5567,10 +5753,11 @@ export class BattleRoyaleEngine {
     const v = this.activeVehicle;
     const mapScale = this.getAirMapScale();
     const radarRangeMeters = mapScale > 1 ? 1150 : 650;
-    const fwdX = Math.sin(v.yaw);
-    const fwdZ = Math.cos(v.yaw);
-    const rightX = -Math.cos(v.yaw);
-    const rightZ = Math.sin(v.yaw);
+    const headingSign = Math.cos(v.pitch) >= 0 ? 1 : -1;
+    const fwdX = Math.sin(v.yaw) * headingSign;
+    const fwdZ = Math.cos(v.yaw) * headingSign;
+    const rightX = -Math.cos(v.yaw) * headingSign;
+    const rightZ = Math.sin(v.yaw) * headingSign;
 
     this.camera.updateMatrixWorld();
     const targets: AirCockpitTargetBlip[] = [];
@@ -5641,9 +5828,16 @@ export class BattleRoyaleEngine {
       radarBlips.length = 36;
     }
 
+    const pitchDeg = Math.round((Math.asin(THREE.MathUtils.clamp(Math.sin(v.pitch), -1, 1)) * 180) / Math.PI);
+
     return {
       rollRad: v.roll,
       pitchRad: v.pitch,
+      pitchDeg,
+      isDiving: this.airManeuverKind === 'none' && v.pitch < -0.45,
+      maneuverKind: this.airManeuverKind,
+      maneuverProgress: this.airImmelmannProgress,
+      immelmannCooldownSec: Math.max(0, this.airImmelmannCooldown),
       lockTargetUid: this.airLockTargetUid,
       lockSeconds: this.airLockSeconds,
       lockRequiredSeconds: AIR_LOCK_REQUIRED_SEC,
